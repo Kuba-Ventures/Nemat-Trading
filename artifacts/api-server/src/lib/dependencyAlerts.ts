@@ -57,7 +57,7 @@ export const dependencyDisplayNames: Record<DependencyKey, string> = {
   resend: "Resend",
   sheets: "Google Sheets log",
   claude: "Claude",
-  removebg: "remove.bg",
+  removebg: "Background removal (Cloudinary)",
   cloudinary: "Cloudinary",
 };
 
@@ -81,15 +81,11 @@ const whatToDo: Record<DependencyFailureKind, (service: DependencyKey) => string
   out_of_credits: (service) =>
     service === "claude"
       ? "Someone with billing access on the Anthropic organization that owns the shop's ANTHROPIC_API_KEY needs to add credits in Console > Billing and turn on auto-reload."
-      : service === "removebg"
-        ? "Someone with access to the remove.bg account needs to buy credits or upgrade the plan at remove.bg/dashboard."
-        : `Add credit to the ${dependencyDisplayNames[service]} account.`,
+      : `Add credit to the ${dependencyDisplayNames[service]} account.`,
   out_of_quota: (service) =>
     `The ${dependencyDisplayNames[service]} plan has used everything it includes for this period. Upgrade the plan or wait for it to reset.`,
   running_low: (service) =>
-    service === "removebg"
-      ? "Buy remove.bg credits at remove.bg/dashboard before they run out."
-      : `Top up or upgrade ${dependencyDisplayNames[service]} before it runs out.`,
+    `Top up or upgrade ${dependencyDisplayNames[service]} before it runs out.`,
   key_rejected: (service) =>
     `The ${dependencyDisplayNames[service]} key or setting was rejected. It was probably revoked or rotated, so check it in ${railwayVariables}.`,
   key_not_allowed: (service) =>

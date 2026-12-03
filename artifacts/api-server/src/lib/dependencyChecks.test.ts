@@ -2,9 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   checkSheets,
+  classifyBackgroundRemovalProbe,
   classifyAnthropicFailure,
   classifyCloudinaryProbe,
-  classifyRemoveBgAccount,
   classifyResendDomains,
   classifySheetsWebhookCall,
   classifyShippoList,
@@ -22,11 +22,12 @@ test("Anthropic's credit balance error is recognised", () => {
   assert.equal(classifyAnthropicFailure(529, { error: { type: "overloaded_error" } }), "provider_outage");
 });
 
-test("remove.bg is down under one credit, and its invalid key reply is a rejected key", () => {
-  const account = (total: number) => ({ data: { attributes: { credits: { total } } } });
-  assert.deepEqual(classifyRemoveBgAccount(200, account(12)), { status: "working", failureKind: null });
-  assert.deepEqual(classifyRemoveBgAccount(200, account(0.25)), { status: "down", failureKind: "out_of_credits" });
-  assert.deepEqual(classifyRemoveBgAccount(403, { errors: [{ title: "API Key invalid", code: "auth_failed" }] }), { status: "down", failureKind: "key_rejected" });
+test("Cloudinary background removal: ready or still processing is working, a blocked add-on is down", () => {
+  assert.deepEqual(classifyBackgroundRemovalProbe(200, ""), { status: "working", failureKind: null });
+  assert.deepEqual(classifyBackgroundRemovalProbe(423, "Processing continued in the background"), { status: "working", failureKind: null });
+  assert.deepEqual(classifyBackgroundRemovalProbe(420, "Monthly quota exceeded"), { status: "down", failureKind: "out_of_quota" });
+  assert.deepEqual(classifyBackgroundRemovalProbe(401, "Transformation not allowed"), { status: "down", failureKind: "key_not_allowed" });
+  assert.deepEqual(classifyBackgroundRemovalProbe(404, "Resource not found"), { status: "unknown", failureKind: "cannot_check" });
 });
 
 test("Stripe: a restricted key without balance access is unknown, a bad key is down", () => {

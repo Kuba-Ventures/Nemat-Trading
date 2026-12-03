@@ -1,4 +1,4 @@
-// "Running low": for a service that reports a balance (today remove.bg credits),
+// "Running low": for a service that reports a balance (none today: remove.bg credits were the only one),
 // how long the balance lasts at the pace of the last 7 days, and whether that is
 // close enough to running out to warn. Pure, so it is unit tested.
 

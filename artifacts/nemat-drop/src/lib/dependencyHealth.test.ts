@@ -52,7 +52,7 @@ describe("dependency health view", () => {
     expect(model.outcomes.map((outcome) => outcome.statusText)).toEqual(["working", "working", "working", "working"]);
   });
 
-  it("shows remove.bg credits and how long they last, and warns when low", () => {
+  it("shows background removal credits and how long they last, and warns when low", () => {
     const model = buildHealthViewModel(
       report({ removebg: { currentStatus: "warning", limitRemaining: 12, limitUnit: "credits", note: "12 credits, about 4 days left" } }),
       null,
@@ -62,7 +62,7 @@ describe("dependency health view", () => {
     expect(row.primary).toBe("12 credits");
     expect(row.secondary).toBe("about 4 days left");
     expect(model.banner.tone).toBe("warn");
-    expect(model.banner.body).toContain("remove.bg has 12 credits, about 4 days left");
+    expect(model.banner.body).toContain("Background removal has 12 credits, about 4 days left");
     expect(model.outcomes.find((outcome) => outcome.label === "Admin tools")?.statusText).toBe("running low");
   });
 
