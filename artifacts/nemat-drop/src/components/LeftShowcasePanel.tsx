@@ -26,10 +26,13 @@ export function MiniEmailSignup() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim(), [SIGNUP_HONEYPOT_FIELD]: honeypot }),
       });
-      if (!res.ok) throw new Error("Failed to subscribe");
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new Error(res.status === 400 && typeof body?.error === "string" ? body.error : "");
+      }
       setSubmitted(true);
-    } catch {
-      setError("Something went wrong. Please try again.");
+    } catch (err) {
+      setError((err instanceof Error && err.message) || "Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
