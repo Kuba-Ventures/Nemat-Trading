@@ -3,7 +3,7 @@
 pnpm monorepo. Vite/React frontend (`artifacts/nemat-drop`) deploys to Vercel; Express API
 (`artifacts/api-server`) deploys to Railway; shared DB layer in `lib/db` (Drizzle + raw SQL
 migrations against a Supabase-hosted Postgres). Stripe checkout + webhooks, Shippo shipping,
-Google Apps Script sheet sync, Anthropic + remove.bg integrations.
+Google Apps Script sheet sync, Anthropic + Cloudinary background removal integrations.
 
 ## Initiative and previews
 
