@@ -4,6 +4,8 @@ import { appendToSheet } from "../lib/sheets";
 import { locationFromIp } from "../lib/geo";
 import { requireAdmin } from "../lib/adminAuth";
 import { botSignupReason, signupHoneypotField } from "../lib/signupFilter";
+import { verifyWithHunter } from "../lib/hunterVerify";
+import { eq } from "drizzle-orm";
 
 const router = Router();
 
@@ -22,6 +24,26 @@ router.post("/subscribe", async (req, res) => {
     return;
   }
   try {
+    // Hunter costs a credit per check, so skip it for addresses already on the list.
+    const [alreadySubscribed] = await db
+      .select({ id: subscribersTable.id })
+      .from(subscribersTable)
+      .where(eq(subscribersTable.email, normalized))
+      .limit(1);
+    if (alreadySubscribed) {
+      res.json({ ok: true });
+      return;
+    }
+    const hunterVerdict = await verifyWithHunter(normalized);
+    if (hunterVerdict !== "ok") {
+      res.status(400).json({
+        error:
+          hunterVerdict === "disposable"
+            ? "Please use a permanent email address, not a temporary one."
+            : "That email address can't receive mail. Check it for typos and try again.",
+      });
+      return;
+    }
     const inserted = await db
       .insert(subscribersTable)
       .values({ email: normalized })
