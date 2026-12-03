@@ -3,6 +3,7 @@ import { db, subscribersTable, ordersTable, productsTable } from "@workspace/db"
 import { appendToSheet } from "../lib/sheets";
 import { locationFromIp } from "../lib/geo";
 import { requireAdmin } from "../lib/adminAuth";
+import { botSignupReason, signupHoneypotField } from "../lib/signupFilter";
 
 const router = Router();
 
@@ -14,6 +15,12 @@ router.post("/subscribe", async (req, res) => {
     return;
   }
   const normalized = email.trim().toLowerCase();
+  const botReason = botSignupReason(normalized, req.body[signupHoneypotField]);
+  if (botReason) {
+    console.warn(`[subscribe] dropped bot sign-up (${botReason})`);
+    res.json({ ok: true });
+    return;
+  }
   try {
     const inserted = await db
       .insert(subscribersTable)

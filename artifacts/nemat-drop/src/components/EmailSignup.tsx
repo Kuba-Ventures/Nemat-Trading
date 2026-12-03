@@ -1,12 +1,15 @@
 
 import { useId, useState } from "react";
 
+import { SIGNUP_HONEYPOT_FIELD, SignupHoneypot } from "@/components/SignupHoneypot";
+
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 export default function EmailSignup() {
   const inputId = useId();
   const errorId = useId();
   const [email, setEmail] = useState("");
+  const [honeypot, setHoneypot] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -20,7 +23,7 @@ export default function EmailSignup() {
       const res = await fetch(`${API_URL}/api/subscribe`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ email: email.trim(), [SIGNUP_HONEYPOT_FIELD]: honeypot }),
       });
       if (!res.ok) throw new Error("Failed to subscribe");
       setSubmitted(true);
@@ -50,6 +53,7 @@ export default function EmailSignup() {
         ) : (
           <div className="flex flex-col gap-2">
             <form onSubmit={handleSubmit} className="relative flex gap-0">
+              <SignupHoneypot value={honeypot} onChange={setHoneypot} />
               {/* The placeholder is a format hint, not a name: it is not exposed as
                   an accessible name and it disappears on focus.
 
