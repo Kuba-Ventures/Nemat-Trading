@@ -14,7 +14,7 @@ Magic: The Gathering booster pack drop site. Customers browse a product, get liv
 | Payments | Stripe Checkout | — |
 | Shipping | Shippo (USPS rates) | — |
 | Order sync | Google Apps Script webhook | — |
-| Image backgrounds | remove.bg API | — |
+| Image backgrounds | Cloudinary AI background removal | — |
 | Card intel | Anthropic Claude API | — |
 
 ---
@@ -91,7 +91,6 @@ Set these in the Railway service's "Variables" panel.
 | `PRODUCT_WEIGHT_OZ` | Optional | Per-unit product weight in ounces used for Shippo parcel dimensions. Defaults to `0.7`. | Weigh a single pack |
 | `API_BASE_URL` | Optional | Base URL prepended to uploaded image paths returned by `POST /api/admin/upload`. If unset, paths are returned relative (e.g. `/uploads/filename.jpg`). Only matters if you serve uploads from a CDN. | Your Railway service's public URL |
 | `ANTHROPIC_API_KEY` | Optional | Used by the card-intel endpoint in `scryfall.ts` to call Claude. Returns 503 if not set. | [console.anthropic.com](https://console.anthropic.com) |
-| `REMOVE_BG_API_KEY` | Optional | Used by the background-removal endpoint in `scryfall.ts`. Returns 503 if not set. | [remove.bg/api](https://www.remove.bg/api) |
 | `AI_HEALTH_ALERT_TO` | Optional | Comma-separated team addresses (qsbsrollover.com only) for the daily dependency health email. Defaults to `finley@qsbsrollover.com`. Sent with `RESEND_API_KEY` from `ORDER_EMAIL_FROM`. | Team addresses |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_UPLOAD_PRESET` | Optional | Used only by the Cloudinary health check. Default to the public values the storefront ships. | Same as the Vercel `VITE_CLOUDINARY_*` values |
 
@@ -147,7 +146,7 @@ Everything here except `/api/tcgplayer/price` requires the `x-admin-key: <ADMIN_
 | `GET` | `/api/tcgplayer/price-check?id=<productId>` | Admin | Spot-check the TCGPlayer price and image for a product ID. |
 | `POST` | `/api/lookup/tcgplayer` | Admin | Full TCGPlayer lookup with enrichment (admin product form). Body: `{ url }`. |
 | `POST` | `/api/intel-report/restyle` | Admin | Calls Claude to restyle an intel report. Requires `ANTHROPIC_API_KEY`. Returns 503 if key absent. |
-| `POST` | `/api/remove-background` | Admin | Removes image background via remove.bg. Requires `REMOVE_BG_API_KEY`. Returns 503 if key absent. |
+| `POST` | `/api/remove-background` | Admin | Removes image background with Cloudinary's `e_background_removal` (copies outside images to the shop's Cloudinary first, then polls until ready). No key needed. |
 
 ### Admin (requires `x-admin-key: <ADMIN_SECRET>` header)
 
@@ -175,7 +174,7 @@ Everything the shop depends on is checked every 10 minutes with its real keys, u
 | Resend | `GET /domains`: the `ORDER_EMAIL_FROM` domain must be verified (a sending-only key reads as "can't check") |
 | Google Sheets log | No test rows: `src/lib/sheets.ts` records each real webhook call, and the check shows when it last worked. No call yet is unknown, never down |
 | Claude | One `max_tokens: 1` request to `claude-haiku-5-5` with `ANTHROPIC_API_KEY` |
-| remove.bg | Free `GET /v1.0/account` balance read. Under one credit is down; credits lasting about 7 days or less at this week's pace shows "running low" on the Health view (no email) |
+| Background removal (Cloudinary) | `HEAD` of an already-processed `e_background_removal` copy (cached, no cost). 200 or 423 is working; quota, 401/403 or 5xx is down. remove.bg was replaced on 2026-12-03 after its self-serve API shut down on 2026-12-01 (#165) |
 | Cloudinary | An unsigned upload with the preset and no file, which Cloudinary rejects before storing anything; "Missing required parameter - file" proves the cloud name and preset. Usage needs an API secret the shop doesn't have, so it shows "can't check usage" and is never down. Reads `CLOUDINARY_CLOUD_NAME` / `CLOUDINARY_UPLOAD_PRESET`, defaulting to the public values the storefront already ships |
 | Railway API server | Checked from outside Railway, see below |
 
