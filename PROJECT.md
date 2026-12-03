@@ -141,7 +141,7 @@ Tommy Top Decker Trading sells one sealed-pack drop at a time at tommytopdecker.
 | Google Apps Script | Append orders and signups to a Sheet | free | live |
 | Google Tag Manager | Purchase value to `dataLayer` | free | live |
 | Anthropic Claude | Card intel; factory PR review | usage-based | live |
-| remove.bg | Background removal for product images | usage-based | live |
+| Cloudinary AI background removal | Background removal for product images (replaced remove.bg, whose self-serve API shut down 2026-12-01; #165) | counts against the Cloudinary plan | live |
 | Cloudinary | Browser-direct admin image upload | unknown | live (optional) |
 | Scryfall | Per-rarity card counts + pricing for pull odds | free | live |
 | Google Ads MCP | Ads access for Claude clients (docs + scripts only) | unknown | documented |
