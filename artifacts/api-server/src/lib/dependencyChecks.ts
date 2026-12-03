@@ -100,22 +100,18 @@ export function classifyAnthropicFailure(httpStatus: number, errorBody: Anthropi
   return "unexpected_response";
 }
 
-export type RemoveBgAccountBody = {
-  data?: { attributes?: { credits?: { total?: number }; api?: { free_calls?: number } } };
-  errors?: { title?: string; code?: string }[];
-};
-
-// The shop asks remove.bg for size "auto", which costs a full credit per image,
-// so a balance under one credit means the next background removal fails. Free
-// calls only cover preview-size images and don't help.
-export function classifyRemoveBgAccount(httpStatus: number, responseBody: RemoveBgAccountBody | null): Classified {
-  if (httpStatus === 402) return down("out_of_credits");
-  if (httpStatus === 401 || httpStatus === 403) return down("key_rejected");
-  if (httpStatus < 200 || httpStatus > 299) return classifyCommonHttpFailure(httpStatus);
-  const creditsLeft = responseBody?.data?.attributes?.credits?.total;
-  if (typeof creditsLeft !== "number") return unknown("cannot_check");
-  if (creditsLeft < 1) return down("out_of_credits");
-  return working;
+// Background removal runs on Cloudinary (remove.bg shut down its self-serve API
+// on 1 December 2026). The probe reads the background-removed copy of one image
+// that was already processed, so it is served from cache and costs nothing; a
+// 423 means Cloudinary is (re)processing it, which still proves the add-on works.
+export function classifyBackgroundRemovalProbe(httpStatus: number, cloudinaryError: string): Classified {
+  if ((httpStatus >= 200 && httpStatus <= 299) || httpStatus === 423) return working;
+  if (/quota|limit|credits/i.test(cloudinaryError)) return down("out_of_quota");
+  if (httpStatus === 420 || httpStatus === 429) return down("rate_limited");
+  if (httpStatus === 401 || httpStatus === 403) return down("key_not_allowed");
+  if (httpStatus === 404) return unknown("cannot_check");
+  if (httpStatus >= 500) return down("provider_outage");
+  return down("unexpected_response");
 }
 
 // A restricted Stripe key without balance access gets a 403 but can still take
@@ -276,28 +272,22 @@ export async function checkClaude(): Promise<DependencyCheckResult> {
   );
 }
 
-// GET /v1.0/account is free: it reads the credit balance without processing an image.
+// A product image whose background-removed copy already exists on the shop's
+// Cloudinary, so reading it again is a cached delivery, not a new removal.
+const backgroundRemovalProbeImage = "v1776183137/ispkwrqmkavrf0jnn7s3.png";
+
 export async function checkRemoveBg(): Promise<DependencyCheckResult> {
-  const removeBgApiKey = process.env.REMOVE_BG_API_KEY;
-  if (!removeBgApiKey) return notConfiguredResult("removebg", "REMOVE_BG_API_KEY");
-  return timedFetch(
-    "removebg",
-    "https://api.remove.bg/v1.0/account",
-    { headers: { "X-Api-Key": removeBgApiKey, Accept: "application/json" } },
-    async (response, latencyMilliseconds) => {
-      const accountBody = await parseJsonOrNull<RemoveBgAccountBody>(response);
-      const classified = classifyRemoveBgAccount(response.status, accountBody);
-      const creditsLeft = accountBody?.data?.attributes?.credits?.total;
-      const detail =
-        classified.failureKind === "out_of_credits" && typeof creditsLeft === "number"
-          ? `${creditsLeft} credits left`
-          : `${response.status}: ${(accountBody?.errors?.[0]?.title ?? "no message").slice(0, 200)}`;
-      return resultFrom("removebg", classified, latencyMilliseconds, detail, {
-        limitRemaining: typeof creditsLeft === "number" ? creditsLeft : null,
-        limitUnit: typeof creditsLeft === "number" ? "credits" : null,
-      });
-    },
-  );
+  const cloudName = process.env.CLOUDINARY_CLOUD_NAME || defaultCloudinaryCloudName;
+  const probeUrl = `https://res.cloudinary.com/${encodeURIComponent(cloudName)}/image/upload/e_background_removal/f_png/${backgroundRemovalProbeImage}`;
+  return timedFetch("removebg", probeUrl, { method: "HEAD" }, async (response, latencyMilliseconds) => {
+    const cloudinaryError = response.headers.get("x-cld-error") ?? "";
+    return resultFrom(
+      "removebg",
+      classifyBackgroundRemovalProbe(response.status, cloudinaryError),
+      latencyMilliseconds,
+      `${response.status}: ${(cloudinaryError || "no message").slice(0, 200)}`,
+    );
+  });
 }
 
 export async function checkStripe(): Promise<DependencyCheckResult> {

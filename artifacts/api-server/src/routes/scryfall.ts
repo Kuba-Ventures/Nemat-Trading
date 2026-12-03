@@ -2,6 +2,7 @@ import { Router } from "express";
 import { buildListingsRequestBody, pickBuyBoxPrice } from "../lib/tcg-pricing";
 import { createRateLimiter } from "../lib/rate-limit";
 import { requireAdmin } from "../lib/adminAuth";
+import { removeBackground } from "../lib/backgroundRemoval";
 
 const router = Router();
 
@@ -1142,30 +1143,14 @@ router.post("/intel-report/restyle", requireAdmin, async (req, res) => {
   }
 });
 
-// Remove background from an image URL using remove.bg
+// Remove background from an image URL with Cloudinary's AI background removal
 router.post("/remove-background", requireAdmin, async (req, res) => {
   const { imageUrl } = req.body as { imageUrl?: string };
   if (!imageUrl) { res.status(400).json({ error: "imageUrl required" }); return; }
 
-  const apiKey = process.env.REMOVE_BG_API_KEY;
-  if (!apiKey) { res.status(503).json({ error: "REMOVE_BG_API_KEY not configured" }); return; }
-
   try {
-    const response = await fetch("https://api.remove.bg/v1.0/removebg", {
-      method: "POST",
-      headers: { "X-Api-Key": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ image_url: imageUrl, size: "auto" }),
-    });
-
-    if (!response.ok) {
-      const err: any = await response.json().catch(() => ({}));
-      res.status(500).json({ error: err.errors?.[0]?.title ?? "remove.bg failed" });
-      return;
-    }
-
-    const buffer = await response.arrayBuffer();
-    const base64 = Buffer.from(buffer).toString("base64");
-    res.json({ png: `data:image/png;base64,${base64}` });
+    const png = await removeBackground(imageUrl);
+    res.json({ png: `data:image/png;base64,${png.toString("base64")}` });
   } catch (err: any) {
     res.status(500).json({ error: err.message ?? "Failed to remove background" });
   }

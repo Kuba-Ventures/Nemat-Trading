@@ -80,7 +80,7 @@ export const DEPENDENCIES: DependencyEntry[] = [
   { key: "resend", name: "Resend", powers: "Order and alert emails", group: "Shipping and email", map: { x: 155, y: 200, width: 120, label: "Resend", sub: "Order emails", from: "db" } },
   { key: "sheets", name: "Google Sheets log", powers: "Order and signup log", group: "Shipping and email", map: { x: 155, y: 262, width: 120, label: "Sheets log", sub: "Order log", from: "resend" } },
   { key: "claude", name: "Anthropic (Claude)", powers: "Product write ups, Style It", group: "Admin tools", map: { x: 290, y: 120, width: 140, label: "Claude", sub: "Product write ups", from: "api" } },
-  { key: "removebg", name: "remove.bg", powers: "Remove background", group: "Admin tools", map: { x: 290, y: 200, width: 140, label: "remove.bg", sub: "Backgrounds", from: "claude" } },
+  { key: "removebg", name: "Background removal", powers: "Remove background (Cloudinary)", group: "Admin tools", map: { x: 290, y: 200, width: 140, label: "BG removal", sub: "Cloudinary", from: "claude" } },
   { key: "cloudinary", name: "Cloudinary", powers: "Image uploads", group: "Admin tools", map: { x: 290, y: 262, width: 140, label: "Cloudinary", sub: "Image uploads", from: "removebg" } },
 ];
 
