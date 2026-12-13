@@ -195,3 +195,18 @@ test("status emails: Packed, Shipped, Delivered fill the progress bar and link t
   assert.equal(lit(conf.html), 1);
   assert.ok(conf.html.includes(">Delivered</td>"));
 });
+
+test("a holiday-delay order says when it ships, in both emails", () => {
+  const o = { ...ORDER, holidayShipsFrom: "Dec 26" };
+  const sales = buildOrderEmail(o);
+  assert.ok(sales.text.includes("Holiday delay: ships starting Dec 26."));
+  assert.ok(sales.html.includes("Holiday delay: ships starting Dec 26."));
+  const buyer = buildConfirmationEmail(o, null);
+  assert.ok(buyer.text.includes("Holiday shipping: your order ships starting Dec 26."));
+  assert.ok(buyer.html.includes("Holiday shipping: your order ships starting Dec 26."));
+});
+
+test("no holiday line on a normal order", () => {
+  assert.ok(!buildOrderEmail(ORDER).text.includes("Holiday"));
+  assert.ok(!buildConfirmationEmail(ORDER, null).html.includes("Holiday"));
+});

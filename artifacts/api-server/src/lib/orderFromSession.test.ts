@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type Stripe from "stripe";
-import { isFullyRefunded, skipBackfillSession } from "./orderFromSession";
+import { isFullyRefunded, orderRowFromSession, skipBackfillSession } from "./orderFromSession";
 
 const session = (id: string, email: string | null, refundedCents: number | null = null, totalCents = 4007) =>
   ({
@@ -31,4 +31,12 @@ test("skipBackfillSession: refunded orders not already kept are skipped", () => 
   assert.equal(skipBackfillSession(session("cs_new", "buyer@gmail.com", 4007), kept), true);
   assert.equal(skipBackfillSession(session("cs_new", "buyer@gmail.com", 1000), kept), false);
   assert.equal(skipBackfillSession(session("cs_kept", "buyer@gmail.com", 4007), kept), false);
+});
+
+test("orderRowFromSession: flags orders placed in the holiday window", () => {
+  const at = (iso: string, metadata: Record<string, string> = {}) =>
+    ({ id: "cs_h", created: Math.floor(Date.parse(iso) / 1000), metadata }) as unknown as Stripe.Checkout.Session;
+  assert.equal(orderRowFromSession(at("2026-12-22T20:00:00Z")).holidayDelay, true);
+  assert.equal(orderRowFromSession(at("2026-12-12T20:00:00Z")).holidayDelay, false);
+  assert.equal(orderRowFromSession(at("2026-12-12T20:00:00Z", { holiday_delay: "1" })).holidayDelay, true);
 });

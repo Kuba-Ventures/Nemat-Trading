@@ -28,6 +28,9 @@ export type OrderEmailInput = {
   zip: string;
   country: string;
   paymentIntentId: string;
+  // Set when the order was placed in the holiday shipping window: the first
+  // ship date, e.g. "Dec 26" (lib/holidayShipping.ts).
+  holidayShipsFrom?: string | null;
 };
 
 export type OrderEmail = {
@@ -83,7 +86,10 @@ export function buildOrderEmail(o: OrderEmailInput, labelUrl?: string | null): O
 
   const subject = `New order: ${item}${qty !== "1" ? ` ×${qty}` : ""} · ${total}`;
 
+  const holiday = o.holidayShipsFrom ? `Holiday delay: ships starting ${o.holidayShipsFrom}.` : "";
+
   const text = [
+    ...(holiday ? [holiday, ""] : []),
     ...(labelUrl ? ["SHIPPING", `  Ship with Pirate Ship: ${labelUrl}`, ""] : []),
     "PACKING LIST",
     `  ${item}  ×${qty}`,
@@ -108,6 +114,9 @@ export function buildOrderEmail(o: OrderEmailInput, labelUrl?: string | null): O
   const html = [
     // Explicit white background so dark-mode clients don't invert the layout.
     `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;background:#ffffff;color:#111;padding:8px 4px">`,
+    holiday
+      ? `<p style="margin:0 0 20px;padding:10px 14px;border-radius:6px;background:#fef3c7;color:#92400e;font:600 14px/1.4 sans-serif">${esc(holiday)}</p>`
+      : "",
     labelUrl
       ? `<p style="margin:0 0 20px"><a href="${esc(labelUrl)}" style="display:inline-block;background:#111;color:#fff;` +
         `font:600 15px sans-serif;padding:12px 22px;border-radius:6px;text-decoration:none">Ship with Pirate Ship &rarr;</a>` +
@@ -302,6 +311,7 @@ export function buildConfirmationEmail(o: OrderEmailInput, pack: ConfirmationPac
     .filter(Boolean);
 
   const subject = `${opener.replace(/[.!]+$/, "")}: ${claim.replace(/\.$/, "")}`;
+  const holidayLine = o.holidayShipsFrom ? `Holiday shipping: your order ships starting ${o.holidayShipsFrom}.` : "";
 
   const text = [
     "ORDER CONFIRMED",
@@ -317,6 +327,7 @@ export function buildConfirmationEmail(o: OrderEmailInput, pack: ConfirmationPac
     "SHIPPING TO",
     ...shipTo.map((l) => `  ${l}`),
     "",
+    ...(holidayLine ? [holidayLine, ""] : []),
     "We'll email tracking as soon as it ships. Questions? Just reply to this email.",
     "",
     SITE_URL,
@@ -347,6 +358,9 @@ export function buildConfirmationEmail(o: OrderEmailInput, pack: ConfirmationPac
     label("Shipping to"),
     `<tr><td colspan="2" style="padding-bottom:4px">${shipTo.map(esc).join("<br>")}</td></tr>`,
     `</table></td></tr>`,
+    holidayLine
+      ? `<tr><td align="center" style="padding:22px 28px 0;font:700 13px/1.5 Helvetica,Arial,sans-serif;color:#fbbf24">${esc(holidayLine)}</td></tr>`
+      : "",
     `<tr><td align="center" style="padding:22px 28px 0;font:12px/1.5 Helvetica,Arial,sans-serif;color:#9ca3af">` +
       `We'll email tracking as soon as it ships. Questions? Just reply to this email.</td></tr>`,
     `<tr><td align="center" style="padding:20px 0 36px"><a href="${SITE_URL}" style="display:inline-block;background:#22d3ee;` +

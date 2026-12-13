@@ -1,4 +1,4 @@
-import { pgTable, serial, text, integer, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, timestamp, boolean } from "drizzle-orm/pg-core";
 
 export const ordersTable = pgTable("orders", {
   id: serial("id").primaryKey(),
@@ -42,6 +42,8 @@ export const ordersTable = pgTable("orders", {
   trackingEmailedAt: timestamp("tracking_emailed_at"),
   shippedEmailedAt: timestamp("shipped_emailed_at"),
   deliveredEmailedAt: timestamp("delivered_emailed_at"),
+  // Placed during the holiday shipping window, so it ships once the window ends.
+  holidayDelay: boolean("holiday_delay"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

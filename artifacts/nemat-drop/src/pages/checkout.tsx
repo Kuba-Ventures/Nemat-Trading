@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { product } from "@/data/product";
 import { useActiveProduct } from "@/hooks/useActiveProduct";
+import HolidayShippingNotice from "@/components/HolidayShippingNotice";
 import { getAttribution } from "@/lib/attribution";
 import { pushEcommerceThen, toMoney } from "@/lib/analytics";
 
@@ -193,6 +194,8 @@ export default function CheckoutPage() {
         <div className="mb-6 text-[10px] uppercase tracking-[0.3em] text-gray-500">Secure Checkout</div>
         <h1 className="text-3xl font-semibold mb-2">Complete your order</h1>
         <p className="text-sm text-gray-400 mb-8">Protected checkout powered by Stripe. Your payment details are processed securely.</p>
+
+        <HolidayShippingNotice className="mb-4" />
 
         <div className="grid grid-cols-1 gap-4 rounded border border-white/10 bg-white/[0.03] p-6">
           {/* Order summary */}

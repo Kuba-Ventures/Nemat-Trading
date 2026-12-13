@@ -2,6 +2,7 @@ import { Router } from "express";
 import { db, productsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { ORIGIN_ZIP, SHIPPO_API, parcelFor } from "../lib/shippo";
+import { holidayStatus } from "../lib/holidayShipping";
 
 type ShippoRate = {
   object_id: string;
@@ -97,6 +98,13 @@ router.post("/shipping/rates", async (req, res) => {
     console.error("[shipping] failed:", err);
     res.status(500).json({ error: "Shipping lookup failed" });
   }
+});
+
+// Public: is the holiday shipping window on right now? The storefront and
+// checkout show the notice while `active` is true. No customer data.
+router.get("/shipping/holiday", (_req, res) => {
+  res.set("Cache-Control", "public, max-age=300");
+  res.json(holidayStatus(new Date()));
 });
 
 export default router;

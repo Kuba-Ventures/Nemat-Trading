@@ -94,6 +94,8 @@ type AdminOrder = {
   shippingMethod: string | null;
   shippingAddress: string | null;
   stripeSessionId: string;
+  // Placed during the holiday shipping window (ships once it ends).
+  holidayDelay?: boolean;
   shipping: ShippingInfo;
 };
 
@@ -1487,7 +1489,14 @@ function OrderList({ adminKey }: { adminKey: string }) {
                 <span className="text-xs text-gray-500 whitespace-nowrap">
                   {new Date(o.date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
                 </span>
-                <span className="text-sm text-white truncate">{o.item} <span className="text-gray-500">×{o.quantity}</span></span>
+                <span className="min-w-0 flex items-center gap-2">
+                  <span className="text-sm text-white truncate">{o.item} <span className="text-gray-500">×{o.quantity}</span></span>
+                  {o.holidayDelay && (
+                    <span className="shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold text-amber-300 bg-amber-400/10">
+                      Holiday delay
+                    </span>
+                  )}
+                </span>
                 <span className="text-xs text-gray-400 truncate" title={o.email}>{o.name?.trim() || o.email}</span>
                 <span><StagePill s={o.shipping} /></span>
                 <TrackingCell s={o.shipping} />

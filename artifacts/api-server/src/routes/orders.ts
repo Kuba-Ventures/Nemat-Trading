@@ -56,6 +56,7 @@ router.get("/admin/orders", requireAdmin, async (_req, res) => {
       shippingMethod: o.shippingMethod,
       shippingAddress: o.shippingAddress,
       stripeSessionId: o.stripeSessionId,
+      holidayDelay: o.holidayDelay === true,
       shipping: {
         stage: timing.stage,
         days: timing.days,
