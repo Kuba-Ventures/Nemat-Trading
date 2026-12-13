@@ -93,6 +93,9 @@ async function migrate() {
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_emailed_at TIMESTAMP;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_emailed_at TIMESTAMP;
     ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_emailed_at TIMESTAMP;
+    -- Placed during the holiday shipping window (src/lib/holidayShipping.ts).
+    -- Null on older rows; true means it ships once the window ends.
+    ALTER TABLE orders ADD COLUMN IF NOT EXISTS holiday_delay BOOLEAN;
 
     CREATE TABLE IF NOT EXISTS subscribers (
       id SERIAL PRIMARY KEY,

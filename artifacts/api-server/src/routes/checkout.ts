@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { attributionToMetadata, sanitizeAttribution } from "../lib/attribution";
 import { normalizeEmail, resolvePromo } from "../lib/promo";
 import { createRateLimiter } from "../lib/rate-limit";
+import { HOLIDAY_METADATA_KEY, holidayWindowFromEnv, isInHolidayWindow } from "../lib/holidayShipping";
 
 const SHIPPO_API = "https://api.goshippo.com";
 
@@ -174,6 +175,8 @@ router.post("/checkout", async (req, res) => {
       shippoService: rate.servicelevel.token,
       // Ad click id + UTM tags, so the order can be matched to a Meta ad.
       ...attributionToMetadata(sanitizeAttribution(attribution)),
+      // Placed during the holiday shipping window: ships once it ends.
+      ...(isInHolidayWindow(new Date(), holidayWindowFromEnv()) ? { [HOLIDAY_METADATA_KEY]: "1" } : {}),
       // Buyer's IP and browser, for the server-side Meta Purchase's match
       // quality (lib/metaCapi.ts). Stripe caps metadata values at 500 chars.
       ...(req.ip ? { capi_ip: req.ip } : {}),

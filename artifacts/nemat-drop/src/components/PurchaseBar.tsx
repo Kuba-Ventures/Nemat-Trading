@@ -1,6 +1,7 @@
 import { useState } from "react";
 import QuantitySelector from "./QuantitySelector";
 import CountdownTimer from "./CountdownTimer";
+import HolidayShippingNotice from "./HolidayShippingNotice";
 import { product as staticProduct } from "@/data/product";
 import { useActiveProduct } from "@/hooks/useActiveProduct";
 import { useTcgPrice } from "@/hooks/useTcgPrice";
@@ -44,6 +45,7 @@ export default function PurchaseBar() {
 
   return (
     <div className="sticky bottom-0 z-10 border-t border-cyan-400/40 bg-[#0d0d0d]/95 backdrop-blur-sm">
+      <HolidayShippingNotice className="mt-3" />
       <div className="flex items-stretch">
         {/* Product — short title only, from lg up. min-w-0 makes this the cell
             that absorbs any tightness: a short title (e.g. TMNT) shows in full,

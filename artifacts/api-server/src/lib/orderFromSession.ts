@@ -1,6 +1,7 @@
 import type Stripe from "stripe";
 import { attributionColumnsFromMetadata } from "./attribution";
 import { isInternalEmail } from "./metrics";
+import { sessionHasHolidayDelay } from "./holidayShipping";
 
 /** Fully refunded, from a session listed with expand: ["data.payment_intent.latest_charge"]. */
 export function isFullyRefunded(session: Stripe.Checkout.Session): boolean {
@@ -61,6 +62,8 @@ export function orderRowFromSession(full: Stripe.Checkout.Session) {
     totalCents,
     shippingAddress: formattedAddress || null,
     ...attributionColumnsFromMetadata(full.metadata),
+    // Flagged at checkout, or created inside the holiday shipping window.
+    holidayDelay: sessionHasHolidayDelay(full),
     // Use the real Stripe purchase time, not DB insert time — so backfilled
     // orders carry their true date. (`created` is a unix-seconds timestamp.)
     createdAt: new Date(full.created * 1000),

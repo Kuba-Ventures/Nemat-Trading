@@ -15,6 +15,7 @@ import { labelOrderFromSession, slipFor } from "../lib/fulfilment";
 import { labelPageUrl } from "../lib/labelLink";
 import { attributionColumnsFromMetadata } from "../lib/attribution";
 import { sendPurchaseEvent, type PurchaseEventInput } from "../lib/metaCapi";
+import { holidayWindowFromEnv, sessionHasHolidayDelay, shipsFromLabel } from "../lib/holidayShipping";
 
 export async function handleStripeWebhook(req: Request, res: Response): Promise<void> {
   const sig = req.headers["stripe-signature"];
@@ -122,6 +123,7 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
       zip: addr?.postal_code ?? "",
       country: addr?.country ?? "",
       paymentIntentId,
+      holidayShipsFrom: holidayShipsFromFor(full),
     };
 
     // Confirm to the customer, and email sales@ the packing slip with a
@@ -173,6 +175,12 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
   }
 
   res.json({ received: true });
+}
+
+// "Dec 26" when this order was placed in the holiday shipping window, else null.
+function holidayShipsFromFor(full: Stripe.Checkout.Session): string | null {
+  const window = holidayWindowFromEnv();
+  return window && sessionHasHolidayDelay(full, window) ? shipsFromLabel(window) : null;
 }
 
 function purchaseEventFor(

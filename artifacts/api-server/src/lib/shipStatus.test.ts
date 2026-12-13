@@ -91,3 +91,42 @@ test("email stage is the furthest stage reached", () => {
   assert.equal(emailStage({ ...r, trackingNumber: "9400", shippedAt: new Date() }), "shipped");
   assert.equal(emailStage({ ...r, trackingNumber: "9400", trackingStatus: "DELIVERED" }), "delivered");
 });
+
+// Holiday shipping window: unshipped orders placed Dec 20–25 (Pacific) aren't late until Dec 29.
+import { holidayWindowFromEnv } from "./holidayShipping";
+const HOLIDAY = holidayWindowFromEnv({})!;
+const holidayRow = (over: Partial<ShipRow> = {}): ShipRow => ({
+  createdAt: new Date("2026-12-21T18:00:00Z"),
+  trackingNumber: null,
+  shippedElsewhere: false,
+  trackingStatus: null,
+  labelCreatedAt: null,
+  shippedAt: null,
+  ...over,
+});
+
+test("holiday order is not late before Dec 29", () => {
+  const t = shipTiming(holidayRow(), new Date("2026-12-27T18:00:00Z"), HOLIDAY);
+  assert.equal(t.stage, "to_ship");
+  assert.equal(t.late, false);
+});
+
+test("holiday order unshipped on Dec 29 Pacific is late", () => {
+  const t = shipTiming(holidayRow(), new Date("2026-12-29T09:00:00Z"), HOLIDAY);
+  assert.equal(t.late, true);
+});
+
+test("flagged order outside the window gets the same hold", () => {
+  const t = shipTiming(holidayRow({ createdAt: new Date("2026-12-19T12:00:00Z"), holidayDelay: true }), new Date("2026-12-27T18:00:00Z"), HOLIDAY);
+  assert.equal(t.late, false);
+});
+
+test("normal order on the same dates still goes late", () => {
+  const t = shipTiming(holidayRow({ createdAt: new Date("2026-12-15T12:00:00Z") }), new Date("2026-12-27T18:00:00Z"), HOLIDAY);
+  assert.equal(t.late, true);
+});
+
+test("no window means no hold", () => {
+  const t = shipTiming(holidayRow(), new Date("2026-12-27T18:00:00Z"), null);
+  assert.equal(t.late, true);
+});
