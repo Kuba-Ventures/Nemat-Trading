@@ -39,6 +39,7 @@ router.get("/admin/orders", requireAdmin, async (_req, res) => {
           trackingStatus: o.trackingStatus,
           labelCreatedAt: o.labelCreatedAt,
           shippedAt: o.shippedAt,
+          holidayDelay: o.holidayDelay,
         },
         now,
       );

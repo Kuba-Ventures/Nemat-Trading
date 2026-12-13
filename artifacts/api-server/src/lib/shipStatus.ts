@@ -4,6 +4,8 @@
 // Carrier status comes from Shippo's tracking API (GET /tracks/{carrier}/{number}),
 // which works for any USPS or UPS number, including labels bought in Pirate Ship.
 
+import { holidayWindowFromEnv, isInHolidayWindow, wallTimeToDate, type HolidayWindow } from "./holidayShipping";
+
 export type CarrierStatus = "UNKNOWN" | "PRE_TRANSIT" | "TRANSIT" | "DELIVERED" | "RETURNED" | "FAILURE";
 
 export type TrackUpdate = {
@@ -69,6 +71,8 @@ export type ShipRow = {
   trackingStatus: string | null;
   labelCreatedAt: Date | null;
   shippedAt: Date | null;
+  /** Flagged at checkout as placed during the holiday shipping window. */
+  holidayDelay?: boolean | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,8 +90,25 @@ export function shipStage(r: ShipRow): ShipStage {
   return "label";
 }
 
-/** Whole days the order has spent in its current stage, and whether that's too long. */
-export function shipTiming(r: ShipRow, now: Date): { stage: ShipStage; days: number; late: boolean } {
+/** Days after the holiday ship-from date before an unshipped holiday order counts as late. */
+export const HOLIDAY_LATE_AFTER_DAYS = 3;
+
+/** When an unshipped holiday order may count as late again: 3 days after ship-from (Dec 29 by default). */
+export function holidayLateAfter(window: HolidayWindow): Date | null {
+  const shipsFrom = wallTimeToDate(window.shipsFrom, window.timeZone);
+  return shipsFrom ? new Date(shipsFrom.getTime() + HOLIDAY_LATE_AFTER_DAYS * DAY_MS) : null;
+}
+
+/**
+ * Whole days the order has spent in its current stage, and whether that's too long.
+ * Orders placed in the holiday shipping window can't ship until it ends, so while
+ * unshipped they aren't late until 3 days after the ship-from date.
+ */
+export function shipTiming(
+  r: ShipRow,
+  now: Date,
+  holiday: HolidayWindow | null = holidayWindowFromEnv(),
+): { stage: ShipStage; days: number; late: boolean } {
   const stage = shipStage(r);
   const since =
     stage === "to_ship" ? r.createdAt : stage === "label" ? r.labelCreatedAt ?? r.createdAt : stage === "transit" ? r.shippedAt ?? r.labelCreatedAt ?? r.createdAt : null;
@@ -96,6 +117,11 @@ export function shipTiming(r: ShipRow, now: Date): { stage: ShipStage; days: num
     stage === "problem" ||
     ((stage === "to_ship" || stage === "label") && days > LATE_TO_SHIP_DAYS) ||
     (stage === "transit" && days > LATE_IN_TRANSIT_DAYS);
+  if ((stage === "to_ship" || stage === "label") && holiday && (r.holidayDelay === true || isInHolidayWindow(r.createdAt, holiday))) {
+    const lateAfter = holidayLateAfter(holiday);
+    const due = !lateAfter || now.getTime() >= lateAfter.getTime();
+    return { stage, days, late: due && (stage === "to_ship" || late) };
+  }
   return { stage, days, late };
 }
 
