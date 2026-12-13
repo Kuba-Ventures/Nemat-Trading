@@ -50,3 +50,13 @@ describe("shortTracking", () => {
     expect(shortTracking("1Z999AA1")).toBe("1Z999AA1");
   });
 });
+
+describe("holiday orders", () => {
+  it("are not counted as needing attention unless the API says late", () => {
+    const orders = [
+      { shipping: s({ stage: "to_ship", days: 5, late: false, holiday: "Holiday order, ships Dec 26" }) },
+      { shipping: s({ stage: "to_ship", days: 9, late: true, holiday: "Holiday order, ships Dec 26" }) },
+    ];
+    expect(countFilters(orders)).toEqual({ all: 2, to_ship: 2, transit: 0, delivered: 0, attention: 1 });
+  });
+});

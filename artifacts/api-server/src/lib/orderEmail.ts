@@ -5,6 +5,8 @@
 // and the sales@ Google Group could hold it as an outside sender. Sending from
 // our own domain avoids both.
 
+import { holidayAlertLine } from "./holiday";
+
 export type OrderEmailInput = {
   sessionId: string;
   item: string;
@@ -28,6 +30,9 @@ export type OrderEmailInput = {
   zip: string;
   country: string;
   paymentIntentId: string;
+  // When the order was placed (the Stripe session's created time). Used only by
+  // the sales alert, to flag orders placed during the holiday break.
+  createdAt?: Date;
 };
 
 export type OrderEmail = {
@@ -82,8 +87,10 @@ export function buildOrderEmail(o: OrderEmailInput, labelUrl?: string | null): O
     : "";
 
   const subject = `New order: ${item}${qty !== "1" ? ` ×${qty}` : ""} · ${total}`;
+  const holiday = o.createdAt ? holidayAlertLine(o.createdAt) : null;
 
   const text = [
+    ...(holiday ? [holiday, ""] : []),
     ...(labelUrl ? ["SHIPPING", `  Ship with Pirate Ship: ${labelUrl}`, ""] : []),
     "PACKING LIST",
     `  ${item}  ×${qty}`,
@@ -108,6 +115,10 @@ export function buildOrderEmail(o: OrderEmailInput, labelUrl?: string | null): O
   const html = [
     // Explicit white background so dark-mode clients don't invert the layout.
     `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;background:#ffffff;color:#111;padding:8px 4px">`,
+    holiday
+      ? `<p style="margin:0 0 20px;padding:10px 14px;border-radius:6px;background:#fef3c7;color:#92400e;` +
+        `font:600 14px/1.4 sans-serif">${esc(holiday)}</p>`
+      : "",
     labelUrl
       ? `<p style="margin:0 0 20px"><a href="${esc(labelUrl)}" style="display:inline-block;background:#111;color:#fff;` +
         `font:600 15px sans-serif;padding:12px 22px;border-radius:6px;text-decoration:none">Ship with Pirate Ship &rarr;</a>` +

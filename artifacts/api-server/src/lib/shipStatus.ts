@@ -4,6 +4,8 @@
 // Carrier status comes from Shippo's tracking API (GET /tracks/{carrier}/{number}),
 // which works for any USPS or UPS number, including labels bought in Pirate Ship.
 
+import { holidayLateAfter, holidayWindow, isHolidayOrder, type HolidayWindow } from "./holiday";
+
 export type CarrierStatus = "UNKNOWN" | "PRE_TRANSIT" | "TRANSIT" | "DELIVERED" | "RETURNED" | "FAILURE";
 
 export type TrackUpdate = {
@@ -86,8 +88,16 @@ export function shipStage(r: ShipRow): ShipStage {
   return "label";
 }
 
-/** Whole days the order has spent in its current stage, and whether that's too long. */
-export function shipTiming(r: ShipRow, now: Date): { stage: ShipStage; days: number; late: boolean } {
+/**
+ * Whole days the order has spent in its current stage, and whether that's too long.
+ * Orders placed during the holiday break (holiday.ts) can't ship until it ends, so
+ * while unshipped they aren't late until 3 days after ship-out (Dec 29 by default).
+ */
+export function shipTiming(
+  r: ShipRow,
+  now: Date,
+  holiday: HolidayWindow = holidayWindow(),
+): { stage: ShipStage; days: number; late: boolean } {
   const stage = shipStage(r);
   const since =
     stage === "to_ship" ? r.createdAt : stage === "label" ? r.labelCreatedAt ?? r.createdAt : stage === "transit" ? r.shippedAt ?? r.labelCreatedAt ?? r.createdAt : null;
@@ -96,6 +106,10 @@ export function shipTiming(r: ShipRow, now: Date): { stage: ShipStage; days: num
     stage === "problem" ||
     ((stage === "to_ship" || stage === "label") && days > LATE_TO_SHIP_DAYS) ||
     (stage === "transit" && days > LATE_IN_TRANSIT_DAYS);
+  if ((stage === "to_ship" || stage === "label") && isHolidayOrder(r.createdAt, holiday)) {
+    const due = now.getTime() >= holidayLateAfter(holiday).getTime();
+    return { stage, days, late: due && (stage === "to_ship" || late) };
+  }
   return { stage, days, late };
 }
 

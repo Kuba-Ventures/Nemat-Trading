@@ -10,6 +10,8 @@ export type ShippingInfo = {
   stage: ShipStage;
   days: number;
   late: boolean;
+  /** "Holiday order, ships Dec 26" when placed during the holiday break, else null. */
+  holiday?: string | null;
   carrier: "UPS" | "USPS" | null;
   trackingNumber: string | null;
   trackingUrl: string | null;
@@ -76,11 +78,28 @@ export function StagePill({ s }: { s: ShippingInfo }) {
   const p = PILL[s.stage];
   const lateCls = s.late && s.stage !== "problem" ? "text-amber-300 bg-amber-400/10" : p.cls;
   const suffix = s.late && (s.stage === "to_ship" || s.stage === "label" || s.stage === "transit") ? ` · ${s.days}d` : "";
-  return (
+  const pill = (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${lateCls}`}>
       <span className="h-1.5 w-1.5 rounded-full bg-current" />
       {p.text}
       {suffix}
+    </span>
+  );
+  if (!s.holiday) return pill;
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      {pill}
+      <HolidayPill text={s.holiday} />
+    </span>
+  );
+}
+
+/** Orders placed during the holiday break can't ship until it ends. */
+export function HolidayPill({ text }: { text: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-violet-400/10 px-2.5 py-0.5 text-[11px] font-semibold text-violet-300">
+      <span className="h-1.5 w-1.5 flex-none rounded-full bg-current" />
+      {text}
     </span>
   );
 }

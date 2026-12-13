@@ -13,6 +13,7 @@ import {
   refreshTracking,
 } from "../lib/fulfilment";
 import { shipTiming } from "../lib/shipStatus";
+import { holidayPill, holidayWindow } from "../lib/holiday";
 import { carrierFor, normalizeTracking, trackingUrlFor } from "../lib/tracking";
 
 const router = Router();
@@ -29,6 +30,7 @@ router.get("/admin/orders", requireAdmin, async (_req, res) => {
     const titleById = new Map(products.map((p) => [p.id, p.title]));
 
     const now = new Date();
+    const holiday = holidayWindow();
     const orders = rows.map((o) => {
       const shippedElsewhere = o.shippoTransactionId === SHIPPED_ELSEWHERE;
       const timing = shipTiming(
@@ -41,6 +43,7 @@ router.get("/admin/orders", requireAdmin, async (_req, res) => {
           shippedAt: o.shippedAt,
         },
         now,
+        holiday,
       );
       return {
       id: o.id,
@@ -60,6 +63,8 @@ router.get("/admin/orders", requireAdmin, async (_req, res) => {
         stage: timing.stage,
         days: timing.days,
         late: timing.late,
+        // "Holiday order, ships Dec 26" for orders placed during the break, else null.
+        holiday: holidayPill(o.createdAt, holiday),
         carrier: o.trackingNumber ? carrierFor(o.trackingNumber) : null,
         trackingNumber: o.trackingNumber,
         trackingUrl: o.trackingUrl,

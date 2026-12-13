@@ -122,6 +122,7 @@ export async function handleStripeWebhook(req: Request, res: Response): Promise<
       zip: addr?.postal_code ?? "",
       country: addr?.country ?? "",
       paymentIntentId,
+      createdAt: new Date(full.created * 1000),
     };
 
     // Confirm to the customer, and email sales@ the packing slip with a

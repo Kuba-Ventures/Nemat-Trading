@@ -195,3 +195,19 @@ test("status emails: Packed, Shipped, Delivered fill the progress bar and link t
   assert.equal(lit(conf.html), 1);
   assert.ok(conf.html.includes(">Delivered</td>"));
 });
+
+test("sales alert flags holiday orders in one line; other orders and the customer email don't", () => {
+  const line = "Holiday order: placed during the Dec 20–25 break, ships Dec 26.";
+  const holiday = { ...ORDER, createdAt: new Date("2026-12-22T14:00:00-05:00") };
+  const alert = buildOrderEmail(holiday);
+  assert.ok(alert.text.startsWith(line));
+  assert.ok(alert.html.includes(line));
+  for (const o of [ORDER, { ...ORDER, createdAt: new Date("2026-12-19T23:59:00-05:00") }, { ...ORDER, createdAt: new Date("2026-12-26T00:00:00-05:00") }]) {
+    const { text, html } = buildOrderEmail(o);
+    assert.ok(!text.includes("Holiday order"));
+    assert.ok(!html.includes("Holiday order"));
+  }
+  const confirmation = buildConfirmationEmail(holiday, null);
+  assert.ok(!confirmation.text.includes("Holiday"));
+  assert.ok(!confirmation.html.includes("Holiday"));
+});
