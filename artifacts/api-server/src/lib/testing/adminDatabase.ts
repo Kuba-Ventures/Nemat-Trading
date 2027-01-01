@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// A real Postgres running the real admin migration, in place of the shop's
+// A real Postgres running the real admin migrations, in place of the shop's
 // pool. In memory by default; set TEST_DATABASE_URL to an empty local database
 // to run the same tests with truly parallel connections.
 
 type Rows = Promise<{ rows: any[] }>;
 type Database = { query(sql: string, values?: unknown[]): Rows; exec(sql: string): Promise<unknown>; close(): Promise<void> };
 
-const migration = fileURLToPath(new URL("../../../../../lib/db/migrations/20270101200000_admin_passkeys.sql", import.meta.url));
+const migrations = ["20270101200000_admin_passkeys", "20270101230000_admin_emailed_links"].map((name) =>
+  fileURLToPath(new URL(`../../../../../lib/db/migrations/${name}.sql`, import.meta.url)));
 const TABLES = ["passkeys", "sessions", "setup_links", "challenges", "log", "lockouts"].map((name) => `public.admin_${name}`);
 
 async function connect(): Promise<Database> {
@@ -32,10 +33,10 @@ export async function adminDatabase() {
   for (const role of ["anon", "authenticated", "service_role"]) {
     await db.exec(`do $$ begin create role ${role}; exception when duplicate_object then null; end $$`);
   }
-  // Supabase hands these roles everything by default, so the migration has to take it back.
+  // Supabase hands these roles everything by default, so the migrations have to take it back.
   await db.exec("alter default privileges in schema public grant all on tables to anon, authenticated, service_role");
   await db.exec("alter default privileges in schema public grant all on functions to anon, authenticated, service_role");
-  await db.exec(readFileSync(migration, "utf8"));
+  for (const migration of migrations) await db.exec(readFileSync(migration, "utf8"));
   const columns = (await db.query(
     "select table_name, column_name from information_schema.columns where table_schema = 'public' and data_type like 'timestamp%'",
   )).rows as { table_name: string; column_name: string }[];

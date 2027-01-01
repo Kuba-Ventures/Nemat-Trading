@@ -11,7 +11,7 @@ import {
 } from "@simplewebauthn/server";
 import { AdminError, adminOrigin, allowedEmails, callFunction, hash, newToken, ownerEmail, passkeyDomain, passwordSignInOn, query } from "./adminConfig";
 import { checkAdminPassword } from "./adminAuth";
-import { alertOwner, alertsConfigured, deviceOf, ipOf, isLockedOut, recordFailure } from "./adminLog";
+import { alertOwner, deviceOf, emailConfigured, ipOf, isLockedOut, recordFailure, sendAdminEmail } from "./adminLog";
 import { endDisallowedSessions, requirePasskeySession, requireRecentPasskeySession, startSession, type Session } from "./adminSession";
 
 // Passkey sign-in and setup. Every check requires the person's face,
@@ -22,7 +22,10 @@ if (!globalThis.crypto) Object.defineProperty(globalThis, "crypto", { value: web
 
 const MAX_OPEN_CHALLENGES = 30;
 const FAILED = "That passkey did not work. Try again, or ask the site owner for a new setup link.";
-const LINK_GONE = "This setup link has expired or was already used. Ask the site owner for a new one.";
+const LINK_GONE = "This setup link has expired or was already used. Ask for a new one.";
+
+// After the #, so the token never reaches server logs.
+const setupAddress = (token: string) => `${adminOrigin()}/admin/setup#${token}`;
 
 type PasskeyRow = {
   id: string;
@@ -196,6 +199,27 @@ export async function setup(req: Request, token: unknown, id: unknown, input: un
   return cookies;
 }
 
+/**
+ * Emails someone on the allowed list a link for their first passkey. Nothing
+ * here may reach the person asking, so they can't learn who is on the list.
+ */
+export async function emailSetupLink(req: Request, input: unknown): Promise<void> {
+  const email = String(input ?? "").trim().toLowerCase();
+  if (!emailConfigured() || !allowedEmails().includes(email)) return;
+  const token = newToken();
+  const entry = await callFunction<string | number | null>("admin_email_setup_link", [email, hash(token), ownerEmail(), ipOf(req), deviceOf(req)]);
+  if (entry === null) return;
+  const sent = await sendAdminEmail(
+    email,
+    "Set up your Tommy Top Decker admin passkey",
+    `Open this link on the device you want to sign in with:\n\n${setupAddress(token)}\n\nIt works once, for 15 minutes. Your device will ask for your face, fingerprint or PIN.\n\nIf you didn't ask for this, ignore this email and don't forward it. Nothing changes unless the link is used.`,
+  );
+  if (sent) return;
+  // Nobody has the link, so let them ask again straight away.
+  await query("delete from public.admin_setup_links where token_hash = $1", [hash(token)]);
+  await query("update public.admin_log set event = 'setup link email failed' where id = $1", [entry]);
+}
+
 // Where the passkey is kept, when the device says.
 const PASSKEY_APPS: Record<string, string> = {
   "fbfc3007-154e-4ecc-8c0b-6e020557d7bd": "iCloud Keychain",
@@ -235,7 +259,7 @@ export async function securityOverview(req: Request) {
   const emails = [...new Set([...allowed, ...passkeys.map((passkey) => passkey.email)])];
   return {
     isOwner: owner,
-    alertsOn: alertsConfigured(),
+    alertsOn: emailConfigured(),
     people: emails.map((email) => ({
       email,
       isOwner: email === ownerEmail(),
@@ -267,8 +291,7 @@ export async function createSetupLink(req: Request, input: unknown, reset: boole
   const made = await callFunction<boolean>("admin_create_setup_link", [email, hash(token), reset, session.tokenHash, ownerEmail(), ipOf(req), deviceOf(req)]);
   if (!made) throw new AdminError("Your sign-in ended. Sign in again.", 401);
   await alertOwner(req, `${reset ? "Admin access was reset and a" : "A"} setup link was created for ${email}.`);
-  // After the #, so the token never reaches server logs.
-  return { link: `${adminOrigin()}/admin/setup#${token}` };
+  return { link: setupAddress(token) };
 }
 
 export async function removePasskey(req: Request, input: unknown): Promise<void> {

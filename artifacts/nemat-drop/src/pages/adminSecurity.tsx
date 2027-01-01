@@ -24,7 +24,7 @@ export function Security({ withPasskey }: { withPasskey: boolean }) {
       </div>
       {withPasskey ? <Access /> : (
         <p className="rounded border border-white/[0.06] px-5 py-8 text-sm text-gray-400">
-          You signed in with the password. To see this page, sign out and sign in with your passkey. If you don't have one yet, ask the site owner for a setup link.
+          You signed in with the password. To see this page, sign out and sign in with your passkey. If you don't have one yet, sign out and choose &ldquo;First time here?&rdquo;, or ask the site owner for a setup link.
         </p>
       )}
     </div>
