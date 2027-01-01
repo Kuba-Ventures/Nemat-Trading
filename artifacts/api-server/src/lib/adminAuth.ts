@@ -1,8 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 
-// Admin auth. The admin page logs in with a password that only the server knows
-// (ADMIN_PASSWORD) and gets back a short-lived token signed with ADMIN_SECRET.
+// Admin auth. The admin page logs in with a work email on the allowlist
+// (ADMIN_ALLOWED_EMAIL_ADDRESSES) plus a password that only the server knows
+// (ADMIN_PASSWORD), and gets back a short-lived token signed with ADMIN_SECRET.
 // Every admin route checks that token in the `x-admin-key` header. Nothing
 // secret ships in the storefront bundle.
 //
@@ -65,6 +66,17 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
     return;
   }
   next();
+}
+
+/** True when the email is on ADMIN_ALLOWED_EMAIL_ADDRESSES (comma separated); false when that's unset. */
+export function isAllowedAdminEmail(email: unknown): boolean {
+  if (typeof email !== "string") return false;
+  const candidate = email.trim().toLowerCase();
+  if (!candidate) return false;
+  return (process.env.ADMIN_ALLOWED_EMAIL_ADDRESSES ?? "")
+    .split(",")
+    .map((allowed) => allowed.trim().toLowerCase())
+    .includes(candidate);
 }
 
 /** Timing-safe password check against ADMIN_PASSWORD; false when it's unset. */

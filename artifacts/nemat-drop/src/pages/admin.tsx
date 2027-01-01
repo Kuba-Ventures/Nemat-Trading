@@ -8,7 +8,7 @@ import { ShippingDetail, ShippingSummary, StagePill, TrackingCell, matchesFilter
 const API_URL = import.meta.env.VITE_API_URL ?? "";
 
 // ─── Admin session ────────────────────────────────────────────────────────────
-// The password is checked by the API (POST /api/admin/login), which returns a
+// The email and password are checked by the API (POST /api/admin/login), which returns a
 // short-lived signed token. Nothing secret ships in this bundle. The token lives
 // in sessionStorage, so it ends with the tab.
 
@@ -1539,6 +1539,7 @@ function OrderList({ adminKey }: { adminKey: string }) {
 
 export default function AdminPage() {
   const [adminKey, setAdminKey] = useState(readToken);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loggingIn, setLoggingIn] = useState(false);
@@ -1600,11 +1601,11 @@ export default function AdminPage() {
       const res = await fetch(`${API_URL}/api/admin/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ email, password }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.token) {
-        setLoginError(res.status === 429 ? "Too many tries. Wait a few minutes." : "Incorrect password");
+        setLoginError(res.status === 429 ? "Too many tries. Wait a few minutes." : "That email and password did not work. Please check both and try again.");
         return;
       }
       saveToken(data.token, data.expiresAt);
@@ -1618,21 +1619,34 @@ export default function AdminPage() {
   }
 
   if (!adminKey) {
+    const fieldClass = "mt-2 mb-5 block min-h-[48px] w-full rounded-[10px] border-[1.5px] border-[#50545b] bg-[#0b0c0d] px-4 py-3 text-lg text-[#f0f0f0] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400";
+    // Same card as every other site's admin login; only the logo, colors and font are ours.
     return (
-      <main className="min-h-screen bg-black text-white flex items-center justify-center px-6">
-        <div className="w-full max-w-sm">
-          <div className="text-[10px] uppercase tracking-[0.3em] text-gray-500 mb-2">Nemat Trading</div>
-          <h1 className="text-2xl font-bold mb-8">Admin Access</h1>
-          <form onSubmit={handleLogin} className="flex flex-col gap-4">
-            <input type="password" placeholder="Password" value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="rounded border border-white/10 bg-white/[0.03] px-4 py-3 text-sm focus:outline-none focus:border-cyan-400/40" />
-            {loginError && <p className="text-sm text-red-400">{loginError}</p>}
-            <button type="submit" disabled={loggingIn || !password}
-              className="rounded bg-cyan-400 px-5 py-3 text-xs font-bold uppercase tracking-[0.25em] text-black hover:bg-cyan-300 transition-colors disabled:opacity-50">
-              {loggingIn ? "Checking..." : "Enter"}
+      <main className="flex min-h-screen items-center justify-center bg-[#080808] px-5 py-12 text-base text-[#b1b4ba]">
+        <div className="w-full max-w-[420px] rounded-[18px] border border-[#2a2c30] bg-[#131416] px-6 py-8 sm:px-8 sm:py-10">
+          <div className="text-center">
+            <img src="/logo-mark.svg" alt="Tommy Top Decker logo" className="mx-auto block h-14 w-auto" />
+            <h1 className="mt-4 text-3xl font-bold tracking-[-0.01em] text-[#f0f0f0]">Admin sign in</h1>
+            <p className="mt-2">Tommy Top Decker team only</p>
+          </div>
+          {loginError && (
+            <p role="alert" className="mt-6 rounded-[10px] border-2 border-[#7f3030] bg-[#2a1414] px-4 py-3 font-medium text-red-300">
+              {loginError}
+            </p>
+          )}
+          <form onSubmit={handleLogin} className="mt-7">
+            <label htmlFor="admin-email" className="block font-semibold text-[#f0f0f0]">Work email</label>
+            <input id="admin-email" type="email" autoComplete="username" required autoFocus value={email}
+              onChange={(e) => setEmail(e.target.value)} className={fieldClass} />
+            <label htmlFor="admin-password" className="block font-semibold text-[#f0f0f0]">Admin password</label>
+            <input id="admin-password" type="password" autoComplete="current-password" required value={password}
+              onChange={(e) => setPassword(e.target.value)} className={fieldClass} />
+            <button type="submit" disabled={loggingIn}
+              className="min-h-[48px] w-full rounded-[10px] bg-cyan-400 px-5 py-3 text-lg font-semibold text-[#041417] transition-colors hover:bg-cyan-300 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 disabled:opacity-60">
+              {loggingIn ? "Signing in..." : "Sign in"}
             </button>
           </form>
+          <p className="mt-6 text-center text-sm">Products, orders, waitlist and finance.</p>
         </div>
       </main>
     );
