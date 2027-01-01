@@ -44,23 +44,33 @@ export async function startSession(req: Request, email: string, passkey: { id: s
 }
 
 /**
+ * Deletes every session that isn't allowed any more, so putting someone back on
+ * the list, or switching the password back on, never revives an old one.
+ */
+export async function endDisallowedSessions(): Promise<void> {
+  await query("delete from public.admin_sessions where email <> all($1) or (passkey_id is null and not $2::boolean)", [allowedEmails(), passwordSignInOn()]);
+}
+
+/**
  * The signed-in admin. Ends after 12 hours, 30 idle minutes, or when they leave
  * the allowed list. Background checks pass extend: false, so a page left open
  * still times out.
  */
 export async function requireSession(req: Request, { extend = true } = {}): Promise<Session> {
   const tokenHash = tokenHashOf(req);
-  // Marking the session as used and checking it are one step.
+  // Marking the session as used and checking it are one step, so a call from
+  // someone no longer allowed never keeps their session alive.
   const [session] = tokenHash
     ? await query<{ email: string; passkey_id: string | null; recent: boolean }>(
         `update public.admin_sessions set last_seen_at = case when $2::boolean then clock_timestamp() else last_seen_at end
          where token_hash = $1 and expires_at > clock_timestamp() and last_seen_at > clock_timestamp() - interval '30 minutes'
+           and email = any($3) and (passkey_id is not null or $4::boolean)
          returning email, passkey_id, created_at > clock_timestamp() - interval '10 minutes' as recent`,
-        [tokenHash, extend],
+        [tokenHash, extend, allowedEmails(), passwordSignInOn()],
       )
     : [];
-  const stillAllowed = session && allowedEmails().includes(session.email) && (session.passkey_id !== null || passwordSignInOn());
-  if (!stillAllowed) {
+  if (!session) {
+    if (tokenHash) await endDisallowedSessions();
     // The page needs these to show the right sign-in card on the right address.
     throw new AdminError("Sign in first.", 401, { origin: adminOrigin(), passwordSignIn: passwordSignInOn() });
   }
@@ -68,8 +78,8 @@ export async function requireSession(req: Request, { extend = true } = {}): Prom
 }
 
 /**
- * For publishing, deleting, bulk changes and the full email list. Tag scripts
- * on the shop's public pages share this address, so an open session alone isn't
+ * For publishing, deleting, bulk changes, customer orders and the email list.
+ * Tag scripts on the shop's public pages share this address, so an open session alone isn't
  * enough. Password sessions are let through only so the admin keeps working
  * during the switch.
  */

@@ -31,6 +31,8 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", adminAccessRouter);
+  // Loaded late, because it needs the database address set above.
+  app.use("/api/real", (await import("../routes/orders")).default);
   app.get("/api/admin/orders", requireAdmin, (_req, res) => void res.json({ orders: [] }));
   app.post("/api/admin/products", requireConfirmedAdmin, (_req, res) => void res.json({ ok: true }));
   app.get("/api/admin/dependency-health", requireAdminInBackground, (_req, res) => void res.json({ ok: true }));
@@ -379,6 +381,84 @@ describe("sessions", () => {
   });
 });
 
+describe("customer orders", () => {
+  // The shop's own routes. Past the sign-in check they answer 500 here, having no shop tables.
+  const calls: [string, object?][] = [
+    ["orders"], ["orders/x/tracking", { tracking: "9400111899223344556677" }], ["orders/x/shipped-untracked", {}],
+    ["orders/x/email-tracking", {}], ["orders/refresh-tracking", {}],
+  ];
+  const ask = async (person: { call: Person["call"] }) => {
+    const answers: number[] = [];
+    for (const [path, body] of calls) answers.push((await person.call(`../real/admin/${path}`, body)).status);
+    return answers;
+  };
+
+  test("need a passkey used in the last 10 minutes, asked for before an action runs", async () => {
+    console.error = () => {};
+    const owner = await signedIn(OWNER);
+    assert.ok((await ask(owner)).every((code) => code !== 401 && code !== 403));
+    await db.passMinutes(11);
+    assert.deepEqual(await ask(owner), [403, 403, 403, 403, 403]);
+    assert.equal((await owner.call("../real/admin/orders")).body.confirm, true);
+  });
+
+  test("stay open to a password session while the switch is on", async () => {
+    console.error = () => {};
+    Object.assign(process.env, { ADMIN_PASSWORD: "correct horse battery", ADMIN_PASSWORD_SIGN_IN: "1" });
+    const partner = browser();
+    assert.equal(await status(partner.call("login/password", { email: PARTNER, password: "correct horse battery" })), 200);
+    await db.passMinutes(11);
+    assert.ok((await ask(partner)).every((code) => code !== 401 && code !== 403));
+  });
+});
+
+describe("someone taken off the allowed list", () => {
+  const disallow = () => { process.env.ADMIN_ALLOWED_EMAIL_ADDRESSES = OWNER; };
+  const allowAgain = () => { process.env.ADMIN_ALLOWED_EMAIL_ADDRESSES = `${OWNER},${PARTNER}`; };
+
+  test("loses their session for good at their next call, even if added back", async () => {
+    const partner = await signedIn(PARTNER);
+    disallow();
+    assert.equal(await status(partner.call("orders")), 401);
+    assert.equal((await db.table("sessions")).length, 0);
+    allowAgain();
+    assert.equal(await status(partner.call("orders")), 401);
+  });
+
+  test("loses it when the owner opens Security, without making a call", async () => {
+    const owner = await signedIn(OWNER);
+    const partner = await signedIn(PARTNER);
+    disallow();
+    assert.equal(await status(owner.call("security")), 200);
+    allowAgain();
+    assert.equal(await status(partner.call("orders")), 401);
+  });
+
+  test("shows on Security, for the owner only, until their last passkey is removed", async () => {
+    const owner = await signedIn(OWNER);
+    const partner = await signedIn(PARTNER);
+    const people = async (person: Person) => (await person.call("security")).body.people.map((each: any) => [each.email, each.allowed, each.passkeys.length]);
+    assert.deepEqual(await people(partner), [[PARTNER, true, 1]]);
+    assert.deepEqual(await people(owner), [[OWNER, true, 1], [PARTNER, true, 1]]);
+    disallow();
+    assert.deepEqual(await people(owner), [[OWNER, true, 1], [PARTNER, false, 1]]);
+    assert.equal(await status(owner.call("security", { action: "link", email: PARTNER })), 400);
+    assert.equal(await status(owner.call("security", { action: "reset", email: PARTNER })), 400);
+    assert.equal(await status(owner.call("security", { action: "remove", passkey: partner.passkey.id })), 200);
+    assert.deepEqual(await people(owner), [[OWNER, true, 1]]);
+    allowAgain();
+    assert.equal(await status(partner.signIn(partner.passkey)), 401);
+  });
+
+  test("can't use a setup link they were refused with, even if added back", async () => {
+    const token = await addLink(PARTNER);
+    disallow();
+    assert.equal(await status(browser().setUp(token, fakePasskey(ORIGIN))), 401);
+    allowAgain();
+    assert.equal(await status(browser().setUp(token, fakePasskey(ORIGIN))), 401);
+  });
+});
+
 describe("the Security page", () => {
   test("lets the owner send links and reset people, and nobody else", async () => {
     const owner = await signedIn(OWNER);
@@ -567,6 +647,8 @@ describe("password fallback", () => {
     assert.equal(await status(owner.call("login/password", { email: OWNER, password })), 200);
     delete process.env.ADMIN_PASSWORD_SIGN_IN;
     assert.equal(await status(owner.call("orders")), 401);
+    turnOn();
+    assert.equal(await status(owner.call("orders")), 401);
   });
 
   test("answers every wrong guess the same way, and counts it toward the lockout", async () => {
@@ -588,17 +670,12 @@ describe("password fallback", () => {
   });
 });
 
-describe("machines", () => {
-  test("the raw admin secret works only while ADMIN_ACCEPT_LEGACY_KEY=1, and never on Security", async () => {
-    process.env.ADMIN_SECRET = "machine-secret";
-    const ask = async (path: string, key: string) => (await fetch(`${base}/${path}`, { headers: { "x-admin-key": key } })).status;
-    assert.equal(await ask("orders", "machine-secret"), 401);
-    process.env.ADMIN_ACCEPT_LEGACY_KEY = "1";
-    assert.equal(await ask("orders", "machine-secret"), 200);
-    assert.equal(await ask("orders", "wrong"), 401);
-    assert.equal(await ask("security", "machine-secret"), 401);
-    delete process.env.ADMIN_SECRET;
-    assert.equal(await ask("orders", ""), 401);
+describe("the raw admin secret", () => {
+  test("opens nothing, whatever the settings", async () => {
+    Object.assign(process.env, { ADMIN_SECRET: "machine-secret", ADMIN_ACCEPT_LEGACY_KEY: "1" });
+    for (const path of ["orders", "security", "../real/admin/orders"]) {
+      assert.equal((await fetch(`${base}/${path}`, { headers: { "x-admin-key": "machine-secret" } })).status, 401, path);
+    }
   });
 });
 

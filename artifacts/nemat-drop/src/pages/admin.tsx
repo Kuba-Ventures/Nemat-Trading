@@ -1428,7 +1428,8 @@ function OrderList() {
         </div>
       </div>
 
-      {loading && <p className="text-gray-600 text-sm text-center py-12">Loading...</p>}
+      {/* A reload keeps the list up, so a half-typed tracking number survives it. */}
+      {loading && orders.length === 0 && <p className="text-gray-600 text-sm text-center py-12">Loading...</p>}
       {loadError && (
         <div className="text-center py-12 border border-red-400/20 rounded">
           <p className="text-red-400 text-sm mb-2">Could not load orders</p>
@@ -1443,7 +1444,7 @@ function OrderList() {
         </div>
       )}
 
-      {!loading && orders.length > 0 && (
+      {orders.length > 0 && (
         <>
         <ShippingSummary orders={orders} filter={filter} onFilter={setFilter} />
         <div className="border border-white/[0.06] rounded overflow-x-auto">

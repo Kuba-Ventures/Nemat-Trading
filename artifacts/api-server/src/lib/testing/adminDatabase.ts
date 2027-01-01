@@ -43,7 +43,9 @@ export async function adminDatabase() {
   let hook: ((sql: string) => Promise<void> | void) | null = null;
   const { pool } = await import("@workspace/db");
   Object.assign(pool, {
-    query: async (sql: string, values: unknown[]) => {
+    query: async (sql: unknown, values: unknown[]) => {
+      // The shop's own queries arrive as objects, and its tables aren't here.
+      if (typeof sql !== "string") throw new Error("This test database only has the admin tables.");
       await hook?.(sql);
       return db.query(sql, values);
     },

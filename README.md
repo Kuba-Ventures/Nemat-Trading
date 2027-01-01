@@ -80,7 +80,7 @@ Set these in the Railway service's "Variables" panel.
 | `STRIPE_SECRET_KEY` | **Yes** | Stripe secret key used to create Checkout Sessions and retrieve session details. Use `sk_test_…` in staging, `sk_live_…` in production. | [dashboard.stripe.com/apikeys](https://dashboard.stripe.com/apikeys) |
 | `STRIPE_WEBHOOK_SECRET` | **Yes** | Signing secret for verifying incoming Stripe webhook events. Webhooks will be rejected without this. | Stripe dashboard → Developers → Webhooks → your endpoint → Signing secret |
 | `SHIPPO_API_TOKEN` | **Yes** | Authenticates requests to the Shippo API for USPS rate quotes and rate re-validation at checkout. | [goshippo.com](https://goshippo.com) → API |
-| `ADMIN_SECRET` | Optional | A machine key for the admin endpoints, accepted as `x-admin-key` only while `ADMIN_ACCEPT_LEGACY_KEY=1`. People never use it. Also signs label links when `LABEL_LINK_SECRET` is unset. Never put it in the frontend. | Generate with `openssl rand -hex 32` |
+| `ADMIN_SECRET` | Optional | Signs the "Buy label" links when `LABEL_LINK_SECRET` is unset. It no longer opens any admin endpoint. | Generate with `openssl rand -hex 32` |
 | `ADMIN_ORIGIN` | **Yes** | The one address the admin works on, with `https://` and no trailing slash. | `https://tommytopdecker.com` |
 | `ADMIN_RP_ID` | **Yes** | The domain passkeys belong to. Must be the `ADMIN_ORIGIN` host or a parent of it. **Permanent:** changing it makes everyone set up again. | `tommytopdecker.com` |
 | `ADMIN_OWNER_EMAIL` | **Yes** | The one person who sees everyone, makes setup links and resets people. Must also be on the allowed list. | The owner's work email |
@@ -89,7 +89,6 @@ Set these in the Railway service's "Variables" panel.
 | `ADMIN_ALERT_FROM` | Optional | Sender for security emails to the owner (new device, lockout, access changes). Needs `RESEND_API_KEY`. Unset means no emails. | An address on the verified Resend domain |
 | `ADMIN_PASSWORD_SIGN_IN` | Temporary | `1` keeps the old password working as a fallback while people set up passkeys. Anything else means off. A password sign-in can't open Security. | `1`, then remove |
 | `ADMIN_PASSWORD` | Temporary | The old shared password. Used only while `ADMIN_PASSWORD_SIGN_IN=1`. | Remove once everyone has a passkey |
-| `ADMIN_ACCEPT_LEGACY_KEY` | Optional | Set to `1` only while a script needs the raw `ADMIN_SECRET` as `x-admin-key`. Off by default. | `1` or unset |
 | `LABEL_LINK_SECRET` | **Yes** | Signs the "Buy label" links in sales@ order emails. Falls back to `ADMIN_SECRET` if unset. | Generate with `openssl rand -hex 32` |
 | `FRONTEND_URL` | **Yes** | Comma-separated list of frontend origins. Every entry goes into the API's CORS allowlist; the first entry is the base for Stripe's `success_url` and `cancel_url` redirects. List the primary domain first and include both apex and www, or browsers on the missing origin get CORS errors. | Your Vercel domains, e.g. `https://tommytopdecker.com,https://www.tommytopdecker.com` |
 | `SHEETS_WEBHOOK_URL` | Optional | Full URL of the deployed Google Apps Script web app. When set, new subscribers and completed orders are appended to the linked Google Sheet. Silently skipped if absent. | Deploy the Apps Script as a web app → copy the URL |
@@ -132,7 +131,8 @@ These are not deployed — they only affect your local environment.
 
 People sign in to `/admin` with a passkey (face, fingerprint or device PIN). Everything about it lives in this shop's own database, in the `admin_*` tables.
 
-- **Sessions** last 12 hours, or 30 minutes idle, in a cookie scripts can't read. Publishing, deleting, bulk syncs, the waitlist and every change on Security need a passkey used in the last 10 minutes.
+- **Sessions** last 12 hours, or 30 minutes idle, in a cookie scripts can't read. Publishing, deleting, bulk syncs, orders, the waitlist and every change on Security need a passkey used in the last 10 minutes.
+- **Taking someone off:** remove them from `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then remove their passkeys on Security, where they show as "No longer allowed".
 - **Lockout:** five failed tries from one address block it for 15 minutes.
 - **First passkey, or every device lost:** `node artifacts/api-server/scripts/owner-setup-link.mjs https://tommytopdecker.com <owner email>` prints a one-time link and the SQL that switches it on.
 - **Everyone else:** add their email to `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then the owner makes their link on the Security page.

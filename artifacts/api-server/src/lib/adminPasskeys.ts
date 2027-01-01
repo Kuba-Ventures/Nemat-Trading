@@ -12,7 +12,7 @@ import {
 import { AdminError, adminOrigin, allowedEmails, callFunction, hash, newToken, ownerEmail, passkeyDomain, passwordSignInOn, query } from "./adminConfig";
 import { checkAdminPassword } from "./adminAuth";
 import { alertOwner, alertsConfigured, deviceOf, ipOf, isLockedOut, recordFailure } from "./adminLog";
-import { requirePasskeySession, requireRecentPasskeySession, startSession, type Session } from "./adminSession";
+import { endDisallowedSessions, requirePasskeySession, requireRecentPasskeySession, startSession, type Session } from "./adminSession";
 
 // Passkey sign-in and setup. Every check requires the person's face,
 // fingerprint or PIN, on our exact address, against a one-time challenge.
@@ -136,6 +136,8 @@ async function whoIsSettingUp(req: Request, token: unknown): Promise<{ email: st
     [linkHash],
   );
   if (!link || !allowedEmails().includes(link.email)) {
+    // Ended for good, so adding the person back later doesn't revive it.
+    if (link) await query("delete from public.admin_setup_links where token_hash = $1", [linkHash]);
     await recordFailure(req, null);
     throw new AdminError(LINK_GONE, 401);
   }
@@ -211,26 +213,33 @@ function requireOwner(session: Session) {
   if (!isOwner(session)) throw new AdminError("Only the site owner can do that.", 403);
 }
 
-/** The owner sees everyone and the log. Everyone else sees only their own passkeys. */
+/**
+ * The owner sees everyone and the log, including people no longer allowed whose
+ * passkeys would work again if they were added back. Everyone else sees only
+ * their own passkeys.
+ */
 export async function securityOverview(req: Request) {
   const session = await requirePasskeySession(req);
   const owner = isOwner(session);
-  const emails = owner ? allowedEmails() : [session.email];
+  if (owner) await endDisallowedSessions();
   // Failures are listed apart, so junk tries can't push real events out of view.
   const recentEvents = (filter: string, limit: number) =>
     query(`select at, event, email, ip, device, new_device as "newDevice" from public.admin_log where ${filter} order by at desc, id desc limit ${limit}`);
   const [passkeys, links, log, failures] = await Promise.all([
-    query<PasskeyRow>("select * from public.admin_passkeys where email = any($1) order by created_at", [emails]),
+    query<PasskeyRow>("select * from public.admin_passkeys where $1::boolean or email = $2 order by created_at", [owner, session.email]),
     owner ? query<LinkRow>("select email, expires_at from public.admin_setup_links where expires_at > clock_timestamp()") : ([] as LinkRow[]),
     owner ? recentEvents("event not in ('sign-in failed', 'locked out')", 50) : [],
     owner ? recentEvents("event in ('sign-in failed', 'locked out')", 20) : [],
   ]);
+  const allowed = owner ? allowedEmails() : [session.email];
+  const emails = [...new Set([...allowed, ...passkeys.map((passkey) => passkey.email)])];
   return {
     isOwner: owner,
     alertsOn: alertsConfigured(),
     people: emails.map((email) => ({
       email,
       isOwner: email === ownerEmail(),
+      allowed: allowed.includes(email),
       linkExpiresAt: links.find((link) => link.email === email)?.expires_at ?? null,
       passkeys: passkeys
         .filter((passkey) => passkey.email === email)

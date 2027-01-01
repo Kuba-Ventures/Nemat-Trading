@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { db, ordersTable, productsTable } from "@workspace/db";
 import { desc } from "drizzle-orm";
 import { orderRowFromSession, skipBackfillSession } from "../lib/orderFromSession";
-import { requireAdmin, requireConfirmedAdmin } from "../lib/adminAuth";
+import { requireConfirmedAdmin } from "../lib/adminAuth";
 import {
   SHIPPED_ELSEWHERE,
   sendStatusEmails,
@@ -17,8 +17,11 @@ import { carrierFor, normalizeTracking, trackingUrlFor } from "../lib/tracking";
 
 const router = Router();
 
+// Orders hold names and addresses, so every route here needs a recent passkey.
+// The actions need it too, so the page asks before one runs, not halfway through.
+
 // Admin: list all completed orders, newest first, with product titles resolved.
-router.get("/admin/orders", requireAdmin, async (_req, res) => {
+router.get("/admin/orders", requireConfirmedAdmin, async (_req, res) => {
   try {
     const rows = await db
       .select()
@@ -88,7 +91,7 @@ router.get("/admin/orders", requireAdmin, async (_req, res) => {
 
 // Admin: save a tracking number for an order (e.g. one Shawn emailed over).
 // Only works on an order with no label yet, so it can never overwrite tracking.
-router.post("/admin/orders/:sessionId/tracking", requireAdmin, async (req, res) => {
+router.post("/admin/orders/:sessionId/tracking", requireConfirmedAdmin, async (req, res) => {
   const sessionId = String(req.params.sessionId);
   const trackingNumber = normalizeTracking(req.body?.tracking);
   if (!trackingNumber) {
@@ -114,7 +117,7 @@ router.post("/admin/orders/:sessionId/tracking", requireAdmin, async (req, res) 
 });
 
 // Admin: mark shipped with no tracking (a test order, or an old one with no number).
-router.post("/admin/orders/:sessionId/shipped-untracked", requireAdmin, async (req, res) => {
+router.post("/admin/orders/:sessionId/shipped-untracked", requireConfirmedAdmin, async (req, res) => {
   try {
     const saved = await markShippedUntracked(String(req.params.sessionId));
     if (!saved) {
@@ -129,7 +132,7 @@ router.post("/admin/orders/:sessionId/shipped-untracked", requireAdmin, async (r
 });
 
 // Admin: email the customer their tracking (if it hasn't gone out yet).
-router.post("/admin/orders/:sessionId/email-tracking", requireAdmin, async (req, res) => {
+router.post("/admin/orders/:sessionId/email-tracking", requireConfirmedAdmin, async (req, res) => {
   try {
     const sent = (await sendStatusEmails(String(req.params.sessionId))) !== null;
     res.json({ ok: true, sent });
@@ -140,7 +143,7 @@ router.post("/admin/orders/:sessionId/email-tracking", requireAdmin, async (req,
 });
 
 // Admin: refresh carrier status for every order still on its way.
-router.post("/admin/orders/refresh-tracking", requireAdmin, async (_req, res) => {
+router.post("/admin/orders/refresh-tracking", requireConfirmedAdmin, async (_req, res) => {
   try {
     const refreshed = await refreshStaleTracking(new Date(Date.now() + 24 * 60 * 60 * 1000));
     res.json({ ok: true, refreshed });

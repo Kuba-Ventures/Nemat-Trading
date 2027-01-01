@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { addPasskey, AdminCallError, callAdmin, passkeyMessage, SIGNED_OUT_EVENT, withConfirmation } from "./adminApi";
 
 type Passkey = { id: string; label: string; createdAt: string; lastUsedAt: string | null; current: boolean };
-type Person = { email: string; isOwner: boolean; linkExpiresAt: string | null; passkeys: Passkey[] };
+type Person = { email: string; isOwner: boolean; allowed: boolean; linkExpiresAt: string | null; passkeys: Passkey[] };
 type LogEntry = { at: string; event: string; email: string | null; ip: string; device: string; newDevice: boolean };
 type Overview = { isOwner: boolean; alertsOn: boolean; people: Person[]; log: LogEntry[]; failures: LogEntry[] };
 
@@ -94,7 +94,7 @@ function Access() {
           <ul className="space-y-3" aria-label="People">
             {overview.people.map((person) => (
               <PersonRow key={person.email} person={person}>
-                {overview.isOwner && !person.isOwner && (person.passkeys.length === 0 ? (
+                {overview.isOwner && !person.isOwner && person.allowed && (person.passkeys.length === 0 ? (
                   <button type="button" disabled={busy} onClick={() => void sendLink("link", person.email)} className={quiet}>Create setup link</button>
                 ) : (
                   <button type="button" disabled={busy} onClick={() => confirmFirst(person.email, () => void sendLink("reset", person.email))} className={quiet}>
@@ -138,7 +138,8 @@ function Access() {
 }
 
 function PersonRow({ person, children }: { person: Person; children: React.ReactNode }) {
-  const note = person.passkeys.length === 1 ? "Needs a backup device"
+  const note = !person.allowed ? "No longer allowed. Remove their passkeys so they can't be used if this person is added back."
+    : person.passkeys.length === 1 ? "Needs a backup device"
     : person.passkeys.length > 1 ? null
     : person.linkExpiresAt ? `Setup link sent, ends ${when(person.linkExpiresAt)}` : "Not set up yet";
   return (
