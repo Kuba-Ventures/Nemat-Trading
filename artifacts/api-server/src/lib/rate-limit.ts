@@ -19,6 +19,8 @@ export interface RateLimitOptions {
   /** Upper bound on tracked clients so a flood of spoofed keys cannot grow memory without limit. */
   maxKeys?: number;
   now?: () => number;
+  /** Which client a request belongs to. Defaults to clientKey. */
+  key?: (req: Request) => string;
 }
 
 /**
@@ -45,6 +47,7 @@ export function createRateLimiter(opts: RateLimitOptions) {
   const { windowMs, max } = opts;
   const maxKeys = opts.maxKeys ?? 10_000;
   const now = opts.now ?? Date.now;
+  const keyOf = opts.key ?? clientKey;
   const hits = new Map<string, { count: number; resetAt: number }>();
 
   function sweep(t: number) {
@@ -53,7 +56,7 @@ export function createRateLimiter(opts: RateLimitOptions) {
 
   return function rateLimit(req: Request, res: Response, next: NextFunction) {
     const t = now();
-    const key = clientKey(req);
+    const key = keyOf(req);
     let entry = hits.get(key);
     if (!entry || entry.resetAt <= t) {
       if (!entry && hits.size >= maxKeys) {

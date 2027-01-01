@@ -104,7 +104,7 @@ function HomePage({ path }: { path: string }) {
 export default function App() {
   const path = window.location.pathname;
 
-  if (path === "/admin") return <Suspense fallback={null}><AdminPage /></Suspense>;
+  if (path === "/admin" || path === "/admin/setup") return <Suspense fallback={null}><AdminPage /></Suspense>;
   if (path === "/account") return <AccountPage />;
   if (path === "/checkout") return <CheckoutPage />;
   if (path === "/success") return <SuccessPage />;

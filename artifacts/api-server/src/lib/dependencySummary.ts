@@ -129,7 +129,13 @@ export function requiredSecretsPresence(environment: Record<string, string | und
   const labelLinkNote = !isSet("LABEL_LINK_SECRET") && isSet("ADMIN_SECRET") ? "using the admin secret" : null;
   return [
     { label: "Stripe webhook secret", present: isSet("STRIPE_WEBHOOK_SECRET"), note: null },
-    { label: "Admin password", present: isSet("ADMIN_PASSWORD"), note: null },
+    {
+      label: "Admin passkey settings",
+      present: ["ADMIN_ORIGIN", "ADMIN_RP_ID", "ADMIN_OWNER_EMAIL", "ADMIN_ALLOWED_EMAIL_ADDRESSES", "ADMIN_PROXY_SECRET"].every(isSet),
+      note: null,
+    },
+    // Only needed while password sign-in is still switched on.
+    ...(environment.ADMIN_PASSWORD_SIGN_IN === "1" ? [{ label: "Admin password", present: isSet("ADMIN_PASSWORD"), note: null }] : []),
     { label: "Admin secret", present: isSet("ADMIN_SECRET"), note: null },
     { label: "Label link secret", present: isSet("LABEL_LINK_SECRET") || isSet("ADMIN_SECRET"), note: labelLinkNote },
     { label: "Sheets webhook secret", present: isSet("SHEETS_WEBHOOK_SECRET"), note: null },

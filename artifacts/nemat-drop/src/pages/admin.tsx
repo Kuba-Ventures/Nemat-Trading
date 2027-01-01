@@ -2,47 +2,11 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { fromDatetimeLocal, toDatetimeLocal } from "@/lib/datetime";
 import { FinanceDashboard, GrowthDashboard, type Metrics, type WeeklyEmailApi } from "./adminDashboards";
 import { ApiUnreachableError, HealthDownBanner, HealthListView, HealthMapView, useDependencyHealth } from "./adminHealth";
+import { adminFetch } from "./adminApi";
+import { AdminDoor, SetUpPasskey } from "./adminSignIn";
+import { Security } from "./adminSecurity";
 import type { HealthReport } from "@/lib/dependencyHealth";
 import { ShippingDetail, ShippingSummary, StagePill, TrackingCell, matchesFilter, type ShipFilter, type ShippingInfo } from "./adminShipping";
-
-const API_URL = import.meta.env.VITE_API_URL ?? "";
-
-// ─── Admin session ────────────────────────────────────────────────────────────
-// The email and password are checked by the API (POST /api/admin/login), which returns a
-// short-lived signed token. Nothing secret ships in this bundle. The token lives
-// in sessionStorage, so it ends with the tab.
-
-const TOKEN_KEY = "ttd-admin-token";
-
-function readToken(): string {
-  try {
-    const raw = sessionStorage.getItem(TOKEN_KEY);
-    if (!raw) return "";
-    const { token, expiresAt } = JSON.parse(raw) as { token: string; expiresAt: number };
-    return expiresAt > Date.now() ? token : "";
-  } catch {
-    return "";
-  }
-}
-
-function saveToken(token: string, expiresAt: number) {
-  try { sessionStorage.setItem(TOKEN_KEY, JSON.stringify({ token, expiresAt })); } catch { /* private mode */ }
-}
-
-function clearToken() {
-  try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ }
-}
-
-const UNAUTHORIZED_EVENT = "ttd-admin-unauthorized";
-
-// fetch for our API: always sends the admin token, and a 401 signs the page out.
-async function adminFetch(url: string, init: RequestInit = {}): Promise<Response> {
-  const headers = new Headers(init.headers);
-  headers.set("x-admin-key", readToken());
-  const res = await fetch(url, { ...init, headers });
-  if (res.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
-  return res;
-}
 
 type PullProb = { label: string; abbr: string; percent: number; color: string; display?: string; perCardPct?: number | null };
 type PossiblePull = { id: number; title: string; subtitle: string; probability: string; scryfallImage: string; featured: boolean };
@@ -72,12 +36,12 @@ type Product = {
   createdAt: string;
 };
 
-type View = "list" | "new" | "edit" | "waitlist" | "orders" | "finance" | "growth" | "health" | "health-map";
+type View = "list" | "new" | "edit" | "waitlist" | "orders" | "finance" | "growth" | "health" | "health-map" | "security";
 
-// The health emails link to /admin?view=health; /admin?view=health-map opens the map.
+// The health emails link to /admin?view=health. health-map and security open the same way.
 function initialView(): View {
   const requested = new URLSearchParams(window.location.search).get("view");
-  return requested === "health" || requested === "health-map" ? requested : "list";
+  return requested === "health" || requested === "health-map" || requested === "security" ? requested : "list";
 }
 
 type AdminOrder = {
@@ -121,7 +85,7 @@ function StatusBadge({ product }: { product: Product }) {
 const NAV_GROUPS: { label: string; items: { key: View; label: string }[] }[] = [
   { label: "Insights", items: [{ key: "finance", label: "Finance" }, { key: "growth", label: "Growth" }] },
   { label: "Store", items: [{ key: "list", label: "Products" }, { key: "orders", label: "Orders" }, { key: "waitlist", label: "Waitlist" }] },
-  { label: "System", items: [{ key: "health", label: "Health" }, { key: "health-map", label: "Map" }] },
+  { label: "System", items: [{ key: "health", label: "Health" }, { key: "health-map", label: "Map" }, { key: "security", label: "Security" }] },
 ];
 
 function DownBadge({ count }: { count: number }) {
@@ -133,7 +97,13 @@ function DownBadge({ count }: { count: number }) {
   );
 }
 
-function AdminNav({ active, onNavigate, servicesDownCount }: { active: View; onNavigate: (v: View) => void; servicesDownCount: number }) {
+function AdminNav({ active, onNavigate, servicesDownCount, email, onSignOut }: {
+  active: View;
+  onNavigate: (v: View) => void;
+  servicesDownCount: number;
+  email: string;
+  onSignOut: () => void;
+}) {
   // The product form lives under Products.
   const current = active === "new" || active === "edit" ? "list" : active;
   return (
@@ -164,14 +134,21 @@ function AdminNav({ active, onNavigate, servicesDownCount }: { active: View; onN
             </div>
           ))}
         </nav>
-        <a href="/" className="mt-auto px-3 text-xs text-gray-500 transition-colors hover:text-white">← Storefront</a>
+        <div className="mt-auto space-y-3 px-3 text-xs text-gray-500">
+          <p className="truncate" title={email}>{email}</p>
+          <button onClick={onSignOut} className="block transition-colors hover:text-white">Sign out</button>
+          <a href="/" className="block transition-colors hover:text-white">← Storefront</a>
+        </div>
       </aside>
 
       {/* Phones: top bar with the same groups, scrolls sideways if needed */}
       <div className="border-b border-white/10 px-4 pb-3 pt-5 md:hidden">
         <div className="mb-3 flex items-center justify-between">
           <div className="text-sm font-bold text-white">Admin</div>
-          <a href="/" className="text-xs text-gray-500 hover:text-white">← Storefront</a>
+          <div className="flex gap-4 text-xs text-gray-500">
+            <button onClick={onSignOut} className="hover:text-white">Sign out</button>
+            <a href="/" className="hover:text-white">← Storefront</a>
+          </div>
         </div>
         <nav aria-label="Admin" className="-mx-4 flex items-center gap-1 overflow-x-auto px-4">
           {NAV_GROUPS.map((g, gi) => (
@@ -201,8 +178,7 @@ function AdminNav({ active, onNavigate, servicesDownCount }: { active: View; onN
 
 // ─── Product List ─────────────────────────────────────────────────────────────
 
-function ProductList({ adminKey, onEdit, onNew }: {
-  adminKey: string;
+function ProductList({ onEdit, onNew }: {
   onEdit: (p: Product) => void;
   onNew: () => void;
 }) {
@@ -216,9 +192,8 @@ function ProductList({ adminKey, onEdit, onNew }: {
     setRelocking(true);
     setRelockResult(null);
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/products/relock-pulls`, {
+      const res = await adminFetch(`/api/admin/products/relock-pulls`, {
         method: "POST",
-        headers: { "x-admin-key": adminKey },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `API returned ${res.status}`);
@@ -237,7 +212,7 @@ function ProductList({ adminKey, onEdit, onNew }: {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/products`, { headers: { "x-admin-key": adminKey } });
+      const res = await adminFetch(`/api/admin/products`);
       if (!res.ok) throw new Error(`API returned ${res.status}`);
       const data = await res.json();
       const sorted = [...data].sort((a: Product, b: Product) => {
@@ -289,7 +264,6 @@ function ProductList({ adminKey, onEdit, onNew }: {
       {loadError && (
         <div className="text-center py-12 border border-red-400/20 rounded">
           <p className="text-red-400 text-sm mb-2">Could not connect to API</p>
-          <p className="text-gray-600 text-xs font-mono">{API_URL}/api/admin/products</p>
           <p className="text-gray-600 text-xs mt-1">{loadError}</p>
           <button onClick={load} className="mt-4 text-xs text-cyan-400 hover:text-cyan-300 transition-colors">Retry</button>
         </div>
@@ -400,7 +374,7 @@ function ImageField({ value, onChange }: {
     setUploadError(null);
     try {
       // 1. Get transparent PNG from the backend
-      const res = await adminFetch(`${API_URL}/api/remove-background`, {
+      const res = await adminFetch(`/api/remove-background`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ imageUrl: value }),
@@ -598,8 +572,7 @@ function PullCardEditor({ card, onChange, onDelete }: {
 
 // ─── Product Form (New / Edit) ────────────────────────────────────────────────
 
-function ProductForm({ adminKey, product, onBack, onSaved }: {
-  adminKey: string;
+function ProductForm({ product, onBack, onSaved }: {
   product: Product | null;
   onBack: () => void;
   onSaved: () => void;
@@ -643,6 +616,7 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
 
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [changeError, setChangeError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupResult, setLookupResult] = useState<LookupResult | null>(null);
@@ -679,9 +653,9 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
     setLookupResult(null);
     discountManuallyEdited.current = false;
     try {
-      const res = await adminFetch(`${API_URL}/api/lookup/tcgplayer`, {
+      const res = await adminFetch(`/api/lookup/tcgplayer`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url }),
       });
       const data = await res.json();
@@ -724,9 +698,9 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
         .filter((p) => /mythic|rare/i.test(p.subtitle))
         .map((p) => p.title)
         .slice(0, 6);
-      const res = await adminFetch(`${API_URL}/api/intel-report/restyle`, {
+      const res = await adminFetch(`/api/intel-report/restyle`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ intelReport, productTitle: form.title, chaseCards }),
       });
       const data = await res.json();
@@ -750,9 +724,9 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
     setSyncPullsError(null);
     setSyncPullsNote(null);
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/products/sync-pulls`, {
+      const res = await adminFetch(`/api/admin/products/sync-pulls`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tcgplayerUrl: url, contents }),
       });
       const data = await res.json();
@@ -792,10 +766,10 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
       accentColor: form.accentColor.trim(),
     };
     try {
-      const url = isEdit ? `${API_URL}/api/admin/products/${product.id}` : `${API_URL}/api/admin/products`;
+      const url = isEdit ? `/api/admin/products/${product.id}` : `/api/admin/products`;
       const res = await adminFetch(url, {
         method: isEdit ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error("Failed to save");
@@ -807,24 +781,32 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
     }
   }
 
+  // Leaves the form only once the change went through.
+  async function change(init: RequestInit) {
+    setChangeError(null);
+    try {
+      const res = await adminFetch(`/api/admin/products/${product!.id}`, init);
+      if (!res.ok) throw new Error("That change didn't go through. Try again.");
+      onSaved();
+    } catch (err: any) {
+      setChangeError(err.message);
+    }
+  }
+
   async function handleDelete() {
     if (!product || !confirm(`Delete "${product.title}"?`)) return;
     setDeleting(true);
-    await adminFetch(`${API_URL}/api/admin/products/${product.id}`, {
-      method: "DELETE",
-      headers: { "x-admin-key": adminKey },
-    });
-    onSaved();
+    await change({ method: "DELETE" });
+    setDeleting(false);
   }
 
   async function toggleActive() {
     if (!product) return;
-    await adminFetch(`${API_URL}/api/admin/products/${product.id}`, {
+    await change({
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "x-admin-key": adminKey },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ active: !product.active }),
     });
-    onSaved();
   }
 
   return (
@@ -853,6 +835,7 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
           </div>
         )}
       </div>
+      {changeError && <p role="alert" className="mb-6 text-sm text-red-400">{changeError}</p>}
 
       <form onSubmit={handleSubmit} className="grid gap-6">
         {/* Basic Info */}
@@ -1199,7 +1182,7 @@ function ProductForm({ adminKey, product, onBack, onSaved }: {
 
 type Subscriber = { id: number; email: string; subscribedAt: string };
 
-function SubscriberList({ adminKey }: { adminKey: string }) {
+function SubscriberList() {
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1209,7 +1192,7 @@ function SubscriberList({ adminKey }: { adminKey: string }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/subscribers`, { headers: { "x-admin-key": adminKey } });
+      const res = await adminFetch(`/api/admin/subscribers`);
       if (!res.ok) throw new Error(`API returned ${res.status}`);
       setSubscribers(await res.json());
     } catch (err: any) {
@@ -1292,7 +1275,7 @@ function money(cents: number) {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-function OrderList({ adminKey }: { adminKey: string }) {
+function OrderList() {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1308,9 +1291,9 @@ function OrderList({ adminKey }: { adminKey: string }) {
   // Shipping actions. Each returns a message for the row, or null on success.
   async function orderAction(o: AdminOrder, path: string, body?: unknown): Promise<string | null> {
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/orders/${encodeURIComponent(o.stripeSessionId)}/${path}`, {
+      const res = await adminFetch(`/api/admin/orders/${encodeURIComponent(o.stripeSessionId)}/${path}`, {
         method: "POST",
-        headers: { "x-admin-key": adminKey, "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body ?? {}),
       });
       const data = await res.json().catch(() => ({}));
@@ -1328,9 +1311,8 @@ function OrderList({ adminKey }: { adminKey: string }) {
     setRefreshing(true);
     setRefreshMsg("");
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/orders/refresh-tracking`, {
+      const res = await adminFetch(`/api/admin/orders/refresh-tracking`, {
         method: "POST",
-        headers: { "x-admin-key": adminKey },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `API returned ${res.status}`);
@@ -1347,7 +1329,7 @@ function OrderList({ adminKey }: { adminKey: string }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/orders`, { headers: { "x-admin-key": adminKey } });
+      const res = await adminFetch(`/api/admin/orders`);
       if (!res.ok) throw new Error(`API returned ${res.status}`);
       setOrders(await res.json());
     } catch (err: any) {
@@ -1361,9 +1343,8 @@ function OrderList({ adminKey }: { adminKey: string }) {
     setSyncing(true);
     setSyncMsg("");
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/backfill-orders`, {
+      const res = await adminFetch(`/api/admin/backfill-orders`, {
         method: "POST",
-        headers: { "x-admin-key": adminKey },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `API returned ${res.status}`);
@@ -1384,9 +1365,8 @@ function OrderList({ adminKey }: { adminKey: string }) {
     setSyncingSheet(true);
     setSheetMsg("");
     try {
-      const res = await adminFetch(`${API_URL}/api/admin/sync-sheets`, {
+      const res = await adminFetch(`/api/admin/sync-sheets`, {
         method: "POST",
-        headers: { "x-admin-key": adminKey },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `API returned ${res.status}`);
@@ -1538,30 +1518,30 @@ function OrderList({ adminKey }: { adminKey: string }) {
 // ─── Root Admin ───────────────────────────────────────────────────────────────
 
 export default function AdminPage() {
-  const [adminKey, setAdminKey] = useState(readToken);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [loginError, setLoginError] = useState<string | null>(null);
-  const [loggingIn, setLoggingIn] = useState(false);
+  if (window.location.pathname === "/admin/setup") return <SetUpPasskey />;
+  return <AdminDoor>{(session, signOut) => <Console email={session.email} withPasskey={session.withPasskey} onSignOut={signOut} />}</AdminDoor>;
+}
+
+function Console({ email, withPasskey, onSignOut }: { email: string; withPasskey: boolean; onSignOut: () => void }) {
   const [view, setView] = useState<View>(initialView);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
   const loadMetrics = useCallback(async (range: string, opts?: { fresh?: boolean }): Promise<Metrics> => {
     const fresh = opts?.fresh ? "&fresh=1" : "";
-    const res = await adminFetch(`${API_URL}/api/admin/metrics?range=${encodeURIComponent(range)}${fresh}`);
+    const res = await adminFetch(`/api/admin/metrics?range=${encodeURIComponent(range)}${fresh}`);
     if (!res.ok) throw new Error(`API returned ${res.status}`);
     return res.json();
   }, []);
 
   const weeklyEmail = useMemo<WeeklyEmailApi>(() => ({
     preview: async () => {
-      const res = await adminFetch(`${API_URL}/api/admin/weekly-snapshot`);
+      const res = await adminFetch(`/api/admin/weekly-snapshot`);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `API returned ${res.status}`);
       return body;
     },
     sendTest: async (to: string) => {
-      const res = await adminFetch(`${API_URL}/api/admin/weekly-snapshot/test`, {
+      const res = await adminFetch(`/api/admin/weekly-snapshot/test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ to }),
@@ -1574,7 +1554,7 @@ export default function AdminPage() {
   const loadHealth = useCallback(async (): Promise<HealthReport> => {
     let res: Response;
     try {
-      res = await adminFetch(`${API_URL}/api/admin/dependency-health`);
+      res = await adminFetch(`/api/admin/dependency-health`);
     } catch {
       throw new ApiUnreachableError("The API didn't answer");
     }
@@ -1584,101 +1564,34 @@ export default function AdminPage() {
     if (!res.ok) throw new Error(body?.error ?? `API returned ${res.status}`);
     return body;
   }, []);
-  const health = useDependencyHealth(loadHealth, !!adminKey);
-
-  // Any 401 from an admin call (expired or rotated token) returns to the login.
-  useEffect(() => {
-    const signOut = () => { clearToken(); setAdminKey(""); setLoginError("Session expired. Log in again."); };
-    window.addEventListener(UNAUTHORIZED_EVENT, signOut);
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, signOut);
-  }, []);
-
-  async function handleLogin(e: React.FormEvent) {
-    e.preventDefault();
-    setLoggingIn(true);
-    setLoginError(null);
-    try {
-      const res = await fetch(`${API_URL}/api/admin/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.token) {
-        setLoginError(res.status === 429 ? "Too many tries. Wait a few minutes." : "That email and password did not work. Please check both and try again.");
-        return;
-      }
-      saveToken(data.token, data.expiresAt);
-      setPassword("");
-      setAdminKey(data.token);
-    } catch {
-      setLoginError("Couldn't reach the server");
-    } finally {
-      setLoggingIn(false);
-    }
-  }
-
-  if (!adminKey) {
-    const fieldClass = "mt-2 mb-5 block min-h-[48px] w-full rounded-[10px] border-[1.5px] border-[#50545b] bg-[#0b0c0d] px-4 py-3 text-lg text-[#f0f0f0] focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400";
-    // Same card as every other site's admin login; only the logo, colors and font are ours.
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-[#080808] px-5 py-12 text-base text-[#b1b4ba]">
-        <div className="w-full max-w-[420px] rounded-[18px] border border-[#2a2c30] bg-[#131416] px-6 py-8 sm:px-8 sm:py-10">
-          <div className="text-center">
-            <img src="/logo-mark.svg" alt="Tommy Top Decker logo" className="mx-auto block h-14 w-auto" />
-            <h1 className="mt-4 text-3xl font-bold tracking-[-0.01em] text-[#f0f0f0]">Admin sign in</h1>
-            <p className="mt-2">Tommy Top Decker team only</p>
-          </div>
-          {loginError && (
-            <p role="alert" className="mt-6 rounded-[10px] border-2 border-[#7f3030] bg-[#2a1414] px-4 py-3 font-medium text-red-300">
-              {loginError}
-            </p>
-          )}
-          <form onSubmit={handleLogin} className="mt-7">
-            <label htmlFor="admin-email" className="block font-semibold text-[#f0f0f0]">Work email</label>
-            <input id="admin-email" type="email" autoComplete="username" required autoFocus value={email}
-              onChange={(e) => setEmail(e.target.value)} className={fieldClass} />
-            <label htmlFor="admin-password" className="block font-semibold text-[#f0f0f0]">Admin password</label>
-            <input id="admin-password" type="password" autoComplete="current-password" required value={password}
-              onChange={(e) => setPassword(e.target.value)} className={fieldClass} />
-            <button type="submit" disabled={loggingIn}
-              className="min-h-[48px] w-full rounded-[10px] bg-cyan-400 px-5 py-3 text-lg font-semibold text-[#041417] transition-colors hover:bg-cyan-300 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 disabled:opacity-60">
-              {loggingIn ? "Signing in..." : "Sign in"}
-            </button>
-          </form>
-          <p className="mt-6 text-center text-sm">Products, orders, waitlist and finance.</p>
-        </div>
-      </main>
-    );
-  }
+  const health = useDependencyHealth(loadHealth, true);
 
   return (
     <main className="min-h-screen bg-black text-white md:flex">
-      <AdminNav active={view} onNavigate={setView} servicesDownCount={health.model.badgeCount} />
+      <AdminNav active={view} onNavigate={setView} servicesDownCount={health.model.badgeCount} email={email} onSignOut={onSignOut} />
       <div className="min-w-0 flex-1 px-4 py-8 md:px-8 md:py-10">
       <div className={`mx-auto ${view === "finance" || view === "growth" ? "max-w-6xl" : "max-w-4xl"}`}>
         {view !== "health" && view !== "health-map" && <HealthDownBanner model={health.model} onOpen={() => setView("health")} />}
         {view === "list" && (
           <ProductList
-            adminKey={adminKey}
             onEdit={(p) => { setEditingProduct(p); setView("edit"); }}
             onNew={() => { setEditingProduct(null); setView("new"); }}
           />
         )}
         {(view === "new" || view === "edit") && (
           <ProductForm
-            adminKey={adminKey}
             product={editingProduct}
             onBack={() => setView("list")}
             onSaved={() => setView("list")}
           />
         )}
-        {view === "waitlist" && <SubscriberList adminKey={adminKey} />}
-        {view === "orders" && <OrderList adminKey={adminKey} />}
+        {view === "waitlist" && <SubscriberList />}
+        {view === "orders" && <OrderList />}
         {view === "finance" && <FinanceDashboard load={loadMetrics} />}
         {view === "growth" && <GrowthDashboard load={loadMetrics} weekly={weeklyEmail} />}
         {view === "health" && <HealthListView model={health.model} report={health.report} error={health.error} onRefresh={health.refresh} />}
         {view === "health-map" && <HealthMapView model={health.model} error={health.error} onRefresh={health.refresh} />}
+        {view === "security" && <Security withPasskey={withPasskey} />}
       </div>
       </div>
     </main>

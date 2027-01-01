@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { requireAdmin } from "../lib/adminAuth";
+import { requireAdminInBackground } from "../lib/adminAuth";
 import { readRecentChecksForAllServices } from "../lib/dependencyHealthJob";
 import { buildHealthReport, healthWindowDays, requiredSecretsPresence } from "../lib/dependencySummary";
 
@@ -9,7 +9,7 @@ import { buildHealthReport, healthWindowDays, requiredSecretsPresence } from "..
 
 const router = Router();
 
-router.get("/admin/dependency-health", requireAdmin, async (_req, res) => {
+router.get("/admin/dependency-health", requireAdminInBackground, async (_req, res) => {
   try {
     const nowMilliseconds = Date.now();
     const windowStartIso = new Date(nowMilliseconds - healthWindowDays * 24 * 60 * 60 * 1000).toISOString();

@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { db, ordersTable, productsTable } from "@workspace/db";
 import { desc } from "drizzle-orm";
 import { orderRowFromSession, skipBackfillSession } from "../lib/orderFromSession";
-import { requireAdmin } from "../lib/adminAuth";
+import { requireAdmin, requireConfirmedAdmin } from "../lib/adminAuth";
 import {
   SHIPPED_ELSEWHERE,
   sendStatusEmails,
@@ -154,7 +154,7 @@ router.post("/admin/orders/refresh-tracking", requireAdmin, async (_req, res) =>
 // and inserts any that aren't already in the DB (idempotent via the unique
 // stripe_session_id). Used to recover orders that predate the tax_cents fix,
 // when the webhook INSERT was failing. Safe to run repeatedly.
-router.post("/admin/backfill-orders", requireAdmin, async (_req, res) => {
+router.post("/admin/backfill-orders", requireConfirmedAdmin, async (_req, res) => {
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   if (!stripeKey) {
     res.status(500).json({ error: "STRIPE_SECRET_KEY not configured" });

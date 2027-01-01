@@ -4,7 +4,6 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
 import scryfallRouter, { parseTcgProductUrl } from "./scryfall";
-import { signAdminToken } from "../lib/adminAuth";
 
 const SECRET = "test-admin-secret";
 // A signed admin token, as the admin page gets from /api/admin/login.
@@ -33,7 +32,8 @@ function installUpstreamStub() {
 
 before(async () => {
   process.env.ADMIN_SECRET = SECRET;
-  ADMIN = signAdminToken()!.token;
+  process.env.ADMIN_ACCEPT_LEGACY_KEY = "1";
+  ADMIN = SECRET;
   const app = express();
   app.use(express.json());
   app.use("/api", scryfallRouter);
