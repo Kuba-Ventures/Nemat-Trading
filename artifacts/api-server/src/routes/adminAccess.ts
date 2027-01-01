@@ -1,7 +1,7 @@
 import { Router, type Request, type RequestHandler, type Response } from "express";
 import { AdminError, checkSource, ownerEmail, sendAdminError } from "../lib/adminConfig";
 import { ipOf, recordSignOut } from "../lib/adminLog";
-import { createSetupLink, login, loginOptions, passwordLogin, removePasskey, securityOverview, setup, setupOptions } from "../lib/adminPasskeys";
+import { createSetupLink, emailSetupLink, login, loginOptions, passwordLogin, removePasskey, securityOverview, setup, setupOptions } from "../lib/adminPasskeys";
 import { clearedSessionCookie, endSession, requireSession } from "../lib/adminSession";
 import { createRateLimiter } from "../lib/rate-limit";
 
@@ -67,6 +67,15 @@ router.post("/admin/logout", answer(async (req, res) => {
 router.post("/admin/setup", answer(async (req, res) => {
   const { token, id, response } = req.body;
   return response === undefined ? setupOptions(req, token) : signedIn(res, await setup(req, token, id, response));
+}));
+
+// Emails a first setup link. The answer is the same, and just as fast, whoever's
+// address it is: the work happens after it, and problems go to the server log.
+const emailLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 5, key: ipOf });
+router.post("/admin/setup/email", sourceFirst, emailLimiter, answer(async (req) => {
+  const { email } = req.body;
+  setImmediate(() => void emailSetupLink(req, email).catch((err) => console.error("[admin]", err)));
+  return { ok: true };
 }));
 
 // Who has passkeys, plus the log for the owner.

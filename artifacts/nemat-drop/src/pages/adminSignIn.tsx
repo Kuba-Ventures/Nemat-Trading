@@ -8,7 +8,7 @@ export type AdminSession = { email: string; isOwner: boolean; withPasskey: boole
 
 type State =
   | { view: "loading" }
-  | { view: "signed-out"; notice?: string; passwordSignIn: boolean }
+  | { view: "signed-out"; notice?: string; passwordSignIn: boolean; emailedSetup: boolean }
   | { view: "error"; message: string }
   | { view: "ready"; session: AdminSession };
 
@@ -28,10 +28,10 @@ export function AdminDoor({ children }: { children: (session: AdminSession, sign
       setState({ view: "ready", session: await callAdmin<AdminSession>("session") });
     } catch (err) {
       if (!(err instanceof AdminCallError)) return setState({ view: "error", message: "No connection. Try again." });
-      const { origin, passwordSignIn = false } = err.details;
+      const { origin, passwordSignIn = false, emailedSetup = false } = err.details;
       // Passkeys only work on one address, so move there from any other.
       if (origin && origin !== window.location.origin) window.location.replace(origin + window.location.pathname + window.location.search);
-      else if (err.status === 401) setState({ view: "signed-out", notice, passwordSignIn });
+      else if (err.status === 401) setState({ view: "signed-out", notice, passwordSignIn, emailedSetup });
       else setState({ view: "error", message: err.message });
     }
   }, []);
@@ -76,7 +76,7 @@ export function AdminDoor({ children }: { children: (session: AdminSession, sign
   };
 
   if (state.view === "ready") return <>{children(state.session, signOut)}</>;
-  if (state.view === "signed-out") return <SignIn notice={state.notice} passwordSignIn={state.passwordSignIn} onSignedIn={load} />;
+  if (state.view === "signed-out") return <SignIn notice={state.notice} passwordSignIn={state.passwordSignIn} emailedSetup={state.emailedSetup} onSignedIn={load} />;
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#080808] px-5 text-center text-[#b1b4ba]">
       {state.view === "loading" ? <p role="status">Loading...</p> : (
@@ -109,10 +109,11 @@ function Card({ title, subtitle, error, footnote, children }: { title: string; s
   );
 }
 
-function SignIn({ notice, passwordSignIn, onSignedIn }: { notice?: string; passwordSignIn: boolean; onSignedIn: () => Promise<void> }) {
+function SignIn({ notice, passwordSignIn, emailedSetup, onSignedIn }: { notice?: string; passwordSignIn: boolean; emailedSetup: boolean; onSignedIn: () => Promise<void> }) {
   const [error, setError] = useState(notice ?? "");
   const [busy, setBusy] = useState(false);
-  const [withPassword, setWithPassword] = useState(false);
+  const [other, setOther] = useState<"password" | "first-time" | null>(null);
+  const [asked, setAsked] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
@@ -133,15 +134,55 @@ function SignIn({ notice, passwordSignIn, onSignedIn }: { notice?: string; passw
     void submit(() => callAdmin("login/password", { email, password }));
   };
 
+  async function askForLink(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await callAdmin("setup/email", { email });
+      setAsked(true);
+    } catch (err) {
+      setError(passkeyMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (other === "first-time") {
+    const back = (
+      <button type="button" onClick={() => { setOther(null); setAsked(false); setError(""); }} className={`mt-3 ${quietButton}`}>Back to sign in</button>
+    );
+    if (asked) {
+      return (
+        <Card title="Check your email" subtitle="If you're on the team and don't have a passkey yet, a setup link is on its way." footnote="The link works once, for 15 minutes. Already have a working link? Use that one. Lost your devices? Ask the site owner.">
+          {back}
+        </Card>
+      );
+    }
+    return (
+      <Card title="Set up your passkey" subtitle="We'll email you a setup link." error={error} footnote="Open the link on the device you want to sign in with.">
+        <form onSubmit={askForLink}>
+          <label htmlFor="setup-email" className="block font-semibold text-[#f0f0f0]">Your email</label>
+          <input id="setup-email" type="email" autoComplete="email" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={field} />
+          <button type="submit" disabled={busy} className={mainButton}>{busy ? "Sending..." : "Email me a setup link"}</button>
+        </form>
+        {back}
+      </Card>
+    );
+  }
+
   return (
     <Card title="Admin sign in" subtitle="Tommy Top Decker team only" error={error} footnote="Uses your face, fingerprint or device PIN.">
       <button type="button" disabled={busy} onClick={() => void submit(signInWithPasskey)} className={mainButton}>
         {busy ? "Checking..." : "Sign in with a passkey"}
       </button>
-      {passwordSignIn && !withPassword && (
-        <button type="button" onClick={() => setWithPassword(true)} className={`mt-3 ${quietButton}`}>Use the password instead</button>
+      {emailedSetup && (
+        <button type="button" onClick={() => { setOther("first-time"); setError(""); }} className={`mt-3 ${quietButton}`}>First time here? Set up your passkey</button>
       )}
-      {passwordSignIn && withPassword && (
+      {passwordSignIn && other !== "password" && (
+        <button type="button" onClick={() => setOther("password")} className={emailedSetup ? quietButton : `mt-3 ${quietButton}`}>Use the password instead</button>
+      )}
+      {passwordSignIn && other === "password" && (
         <form onSubmit={submitPassword} className="mt-7 border-t border-[#2a2c30] pt-6">
           <label htmlFor="admin-email" className="block font-semibold text-[#f0f0f0]">Work email</label>
           <input id="admin-email" type="email" autoComplete="username" required autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={field} />

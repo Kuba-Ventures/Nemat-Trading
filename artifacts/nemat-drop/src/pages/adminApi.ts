@@ -7,7 +7,7 @@ import { startAuthentication, startRegistration, WebAuthnError } from "@simplewe
 export const SIGNED_OUT_EVENT = "ttd-admin-signed-out";
 
 export class AdminCallError extends Error {
-  constructor(message: string, readonly status: number, readonly details: { origin?: string; passwordSignIn?: boolean; confirm?: boolean } = {}) {
+  constructor(message: string, readonly status: number, readonly details: { origin?: string; passwordSignIn?: boolean; emailedSetup?: boolean; confirm?: boolean } = {}) {
     super(message);
   }
 }

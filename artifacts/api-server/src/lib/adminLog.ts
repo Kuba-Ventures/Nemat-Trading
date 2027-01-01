@@ -60,25 +60,32 @@ export async function pruneLog(): Promise<void> {
   await query("delete from public.admin_lockouts where blocked_until < now() - make_interval(days => $1)", [KEEP_LOG_DAYS]);
 }
 
-export const alertsConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.ADMIN_ALERT_FROM);
+/** Whether admin emails can go out at all: alerts to the owner, and emailed setup links. */
+export const emailConfigured = () => Boolean(process.env.RESEND_API_KEY && process.env.ADMIN_ALERT_FROM);
 
-/** Emails the owner. A mail problem is logged but never blocks or undoes the change. */
-export async function alertOwner(req: Request, message: string): Promise<void> {
-  if (!alertsConfigured()) return;
+/** Whether the email was accepted. A mail problem is logged and never throws. */
+export async function sendAdminEmail(to: string, subject: string, text: string): Promise<boolean> {
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: process.env.ADMIN_ALERT_FROM,
-        to: ownerEmail(),
-        subject: "Tommy Top Decker admin security alert",
-        text: `${message}\n\nDevice: ${deviceOf(req)}\nIP address: ${ipOf(req)}\nTime: ${new Date().toUTCString()}\n\nIf you don't recognize this, open the admin page, go to Security and remove that person's passkey.`,
-      }),
+      body: JSON.stringify({ from: process.env.ADMIN_ALERT_FROM, to, subject, text }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) console.error("[admin] alert email refused", response.status);
+    if (!response.ok) console.error("[admin] email refused", response.status);
+    return response.ok;
   } catch (err) {
-    console.error("[admin] alert email failed", err);
+    console.error("[admin] email failed", err);
+    return false;
   }
+}
+
+/** Emails the owner. A mail problem never blocks or undoes the change. */
+export async function alertOwner(req: Request, message: string): Promise<void> {
+  if (!emailConfigured()) return;
+  await sendAdminEmail(
+    ownerEmail(),
+    "Tommy Top Decker admin security alert",
+    `${message}\n\nDevice: ${deviceOf(req)}\nIP address: ${ipOf(req)}\nTime: ${new Date().toUTCString()}\n\nIf you don't recognize this, open the admin page, go to Security and remove that person's passkey.`,
+  );
 }

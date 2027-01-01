@@ -1,6 +1,6 @@
 import type { Request } from "express";
 import { AdminError, adminOrigin, allowedEmails, callFunction, hash, newToken, passwordSignInOn, query } from "./adminConfig";
-import { alertOwner, deviceOf, identifyDevice, ipOf, pruneLog, readCookie } from "./adminLog";
+import { alertOwner, deviceOf, emailConfigured, identifyDevice, ipOf, pruneLog, readCookie } from "./adminLog";
 
 // Sessions live in the database, so they can be ended at once. The browser
 // holds a random token and the database holds only its hash.
@@ -72,7 +72,7 @@ export async function requireSession(req: Request, { extend = true } = {}): Prom
   if (!session) {
     if (tokenHash) await endDisallowedSessions();
     // The page needs these to show the right sign-in card on the right address.
-    throw new AdminError("Sign in first.", 401, { origin: adminOrigin(), passwordSignIn: passwordSignInOn() });
+    throw new AdminError("Sign in first.", 401, { origin: adminOrigin(), passwordSignIn: passwordSignInOn(), emailedSetup: emailConfigured() });
   }
   return { tokenHash: tokenHash!, email: session.email, passkeyId: session.passkey_id, recent: session.recent };
 }

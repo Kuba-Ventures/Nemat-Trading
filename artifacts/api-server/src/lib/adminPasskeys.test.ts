@@ -21,6 +21,7 @@ let server: Server;
 let base: string;
 let emails: string[];
 let resendUp = true;
+let sent: { to: string; text: string }[];
 let nextIp = 0;
 const freshIp = () => `10.0.${nextIp >> 8}.${nextIp++ & 255}`;
 const realFetch = globalThis.fetch;
@@ -41,7 +42,9 @@ before(async () => {
   globalThis.fetch = (async (input: any, init?: RequestInit) => {
     if (String(input) !== "https://api.resend.com/emails") return realFetch(input, init);
     if (!resendUp) throw new Error("down");
-    emails.push(JSON.parse(init!.body as string).text);
+    const { to, text } = JSON.parse(init!.body as string);
+    sent.push({ to, text });
+    emails.push(text);
     return Response.json({});
   }) as typeof fetch;
 });
@@ -53,6 +56,7 @@ after(async () => {
 beforeEach(async () => {
   await db.clear();
   emails = [];
+  sent = [];
   resendUp = true;
   console.error = realError;
   for (const name of ["ADMIN_PASSWORD", "ADMIN_PASSWORD_SIGN_IN", "ADMIN_ACCEPT_LEGACY_KEY", "ADMIN_SECRET"]) delete process.env[name];
@@ -200,6 +204,141 @@ describe("setting up a passkey", () => {
     assert.equal(await status(browser().setUp(token, fakePasskey(ORIGIN))), 500);
     await db.exec("alter table admin_passkeys drop constraint broken");
     assert.equal(await status(browser().setUp(token, fakePasskey(ORIGIN))), 200);
+  });
+});
+
+describe("emailed setup links", () => {
+  const ask = (email: unknown, person = browser()) => person.call("setup/email", { email } as object);
+  // The work happens after the answer, so give it time to finish.
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
+  const links = () => sent.filter(({ text }) => text.includes("/admin/setup#"));
+  const tokenIn = (text: string) => text.match(/^https:\/\/shop\.example\/admin\/setup#([\w-]{43})$/m)![1];
+
+  test("email the person a link that sets up their first passkey once", async () => {
+    assert.deepEqual(await ask("  PARTNER@example.com "), { status: 200, body: { ok: true } });
+    await settled();
+    assert.deepEqual(links().map(({ to }) => to), [PARTNER]);
+    const token = tokenIn(links()[0].text);
+    assert.equal((await db.table("setup_links"))[0].token_hash, hash(token));
+    const person = browser();
+    assert.equal(await status(person.setUp(token, fakePasskey(ORIGIN))), 200);
+    assert.deepEqual((await person.call("session")).body, { email: PARTNER, isOwner: false, withPasskey: true });
+    assert.equal(await status(browser().setUp(token, fakePasskey(ORIGIN))), 401);
+    assert.ok(sent.some(({ to, text }) => to === OWNER && text.includes(`A passkey was added for ${PARTNER}.`)));
+  });
+
+  test("answer everyone the same way, before looking anyone up", async () => {
+    await signedIn(OWNER);
+    sent = [];
+    let queries = 0;
+    const answers = [];
+    for (const email of [PARTNER, OWNER, "stranger@example.com", "", null, undefined, { a: 1 }, [PARTNER, "stranger@example.com"]]) {
+      db.beforeQuery(() => { queries += 1; throw new Error("down"); });
+      console.error = () => {};
+      answers.push(await ask(email));
+    }
+    await settled();
+    assert.ok(answers.every((answer) => answer.status === 200 && JSON.stringify(answer.body) === '{"ok":true}'));
+    // Only the allowed people reach the database at all.
+    assert.equal(queries, 2);
+    assert.equal(sent.length, 0);
+  });
+
+  test("never go to strangers, the owner or anyone who has a passkey", async () => {
+    await ask(OWNER);
+    await signedIn(PARTNER);
+    for (const email of [PARTNER, "stranger@example.com", `${PARTNER},stranger@example.com`]) await ask(email);
+    await settled();
+    assert.equal(links().length, 0);
+    assert.equal((await db.table("setup_links")).length, 0);
+  });
+
+  test("stop working after 15 minutes, and when the person leaves the list", async () => {
+    await ask(PARTNER);
+    await settled();
+    await db.passMinutes(16);
+    assert.equal(await status(browser().setUp(tokenIn(links()[0].text), fakePasskey(ORIGIN))), 401);
+    await ask(PARTNER);
+    await settled();
+    process.env.ADMIN_ALLOWED_EMAIL_ADDRESSES = OWNER;
+    assert.equal(await status(browser().setUp(tokenIn(links()[1].text), fakePasskey(ORIGIN))), 401);
+  });
+
+  test("can't be used by a stranger to cancel a working link, emailed or from the owner", async () => {
+    await ask(PARTNER);
+    await settled();
+    await Promise.all(Array.from({ length: 8 }, () => ask(PARTNER)));
+    await settled();
+    assert.equal(links().length, 1);
+    assert.equal(await status(browser().setUp(tokenIn(links()[0].text), fakePasskey(ORIGIN))), 200);
+
+    await db.clear();
+    const token = await addLink(PARTNER);
+    await ask(PARTNER);
+    await settled();
+    assert.equal(await status(browser().setUp(token, fakePasskey(ORIGIN))), 200);
+  });
+
+  test("send one email however many people ask at the same moment", async () => {
+    await Promise.all(Array.from({ length: 10 }, () => ask(PARTNER)));
+    await settled();
+    assert.equal(links().length, 1);
+  });
+
+  test("go out at most five times a day per person", async () => {
+    for (let i = 0; i < 7; i++) {
+      await ask(PARTNER);
+      await settled();
+      await db.passMinutes(16);
+    }
+    assert.equal(links().length, 5);
+    await db.passMinutes(24 * 60);
+    await ask(PARTNER);
+    await settled();
+    assert.equal(links().length, 6);
+  });
+
+  test("can be asked for five times from one address, whoever's email it is", async () => {
+    const person = browser();
+    for (let i = 0; i < 5; i++) assert.equal(await status(ask("stranger@example.com", person)), 200);
+    assert.equal(await status(ask(PARTNER, person)), 429);
+    await settled();
+    assert.equal(links().length, 0);
+  });
+
+  test("can be asked for again straight away when the email fails", async () => {
+    console.error = () => {};
+    resendUp = false;
+    await ask(PARTNER);
+    await settled();
+    assert.equal((await db.table("setup_links")).length, 0);
+    assert.deepEqual(await events(), ["setup link email failed"]);
+    resendUp = true;
+    await ask(PARTNER);
+    await settled();
+    assert.equal(links().length, 1);
+  });
+
+  test("are offered only when email is set up, and only to our own page", async () => {
+    assert.equal((await browser().call("session")).body.emailedSetup, true);
+    assert.equal(await status(browser().call("setup/email", { email: PARTNER }, { origin: "https://evil.example" })), 403);
+    assert.equal(await status(browser().call("setup/email", { email: PARTNER }, { "x-admin-proxy": "wrong" })), 503);
+    delete process.env.ADMIN_ALERT_FROM;
+    assert.equal((await browser().call("session")).body.emailedSetup, false);
+    assert.equal(await status(ask(PARTNER)), 200);
+    await settled();
+    assert.equal(sent.length, 0);
+    assert.equal((await db.table("setup_links")).length, 0);
+  });
+
+  test("end when the owner makes a link or resets the person", async () => {
+    const owner = await signedIn(OWNER);
+    await ask(PARTNER);
+    await settled();
+    const emailed = tokenIn(links()[0].text);
+    const made = await owner.call("security", { action: "link", email: PARTNER });
+    assert.equal(await status(browser().setUp(emailed, fakePasskey(ORIGIN))), 401);
+    assert.equal(await status(browser().setUp(made.body.link.split("#")[1], fakePasskey(ORIGIN))), 200);
   });
 });
 

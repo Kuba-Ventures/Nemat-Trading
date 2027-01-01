@@ -86,7 +86,7 @@ Set these in the Railway service's "Variables" panel.
 | `ADMIN_OWNER_EMAIL` | **Yes** | The one person who sees everyone, makes setup links and resets people. Must also be on the allowed list. | The owner's work email |
 | `ADMIN_ALLOWED_EMAIL_ADDRESSES` | **Yes** | Who may have a passkey for `/admin`: comma-separated emails. Unset means nobody. Taking someone off signs them out at once. | The team's work emails |
 | `ADMIN_PROXY_SECRET` | **Yes** | Proves that an admin call came through the storefront's `/api/admin-proxy`. At least 32 characters, the same value on Vercel. | Generate with `openssl rand -hex 32` |
-| `ADMIN_ALERT_FROM` | Optional | Sender for security emails to the owner (new device, lockout, access changes). Needs `RESEND_API_KEY`. Unset means no emails. | An address on the verified Resend domain |
+| `ADMIN_ALERT_FROM` | Optional | Sender for security emails to the owner (new device, lockout, access changes) and for emailed setup links. Needs `RESEND_API_KEY`. Unset means no emails, and the sign-in page doesn't offer them. | An address on the verified Resend domain |
 | `ADMIN_PASSWORD_SIGN_IN` | Temporary | `1` keeps the old password working as a fallback while people set up passkeys. Anything else means off. A password sign-in can't open Security. | `1`, then remove |
 | `ADMIN_PASSWORD` | Temporary | The old shared password. Used only while `ADMIN_PASSWORD_SIGN_IN=1`. | Remove once everyone has a passkey |
 | `LABEL_LINK_SECRET` | **Yes** | Signs the "Buy label" links in sales@ order emails. Falls back to `ADMIN_SECRET` if unset. | Generate with `openssl rand -hex 32` |
@@ -135,8 +135,8 @@ People sign in to `/admin` with a passkey (face, fingerprint or device PIN). Eve
 - **Taking someone off:** remove them from `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then remove their passkeys on Security, where they show as "No longer allowed".
 - **Lockout:** five failed tries from one address block it for 15 minutes.
 - **First passkey, or every device lost:** `node artifacts/api-server/scripts/owner-setup-link.mjs https://tommytopdecker.com <owner email>` prints a one-time link and the SQL that switches it on.
-- **Everyone else:** add their email to `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then the owner makes their link on the Security page.
-- **Tables:** run `lib/db/migrations/20270101200000_admin_passkeys.sql` once, by hand. It isn't in the startup SQL, so a problem there can't stop the shop.
+- **Everyone else:** add their email to `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then they choose "First time here?" on the sign-in page and get a link by email. It works once, for 15 minutes, and only for someone without a passkey. The owner can also make a link on the Security page, and has to for anyone who lost every device (Reset access).
+- **Tables:** run `lib/db/migrations/20270101200000_admin_passkeys.sql`, then `20270101230000_admin_emailed_links.sql`, once each, by hand. They aren't in the startup SQL, so a problem there can't stop the shop.
 - **Tests** run on an in-memory Postgres. To run them with real parallel connections, set `TEST_DATABASE_URL` to an empty **local** database (it is wiped).
 - **Locally**, start the storefront with `ADMIN_PROXY_SECRET` and `VITE_API_URL` set, the API with `ADMIN_ORIGIN=http://localhost:5173` and `ADMIN_RP_ID=localhost`, and use Chrome.
 
