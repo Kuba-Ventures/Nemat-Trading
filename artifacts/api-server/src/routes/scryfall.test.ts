@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
+import { hash } from "../lib/adminConfig";
+import { adminDatabase } from "../lib/testing/adminDatabase";
 import scryfallRouter, { parseTcgProductUrl } from "./scryfall";
-import { signAdminToken } from "../lib/adminAuth";
 
-const SECRET = "test-admin-secret";
-// A signed admin token, as the admin page gets from /api/admin/login.
-let ADMIN = "";
+// A signed-in admin, as the storefront's proxy passes their calls on.
+const token = "t".repeat(43);
+const proof = "test-proxy-secret-that-is-long-enough";
+const ADMIN = { "x-admin-proxy": proof, cookie: `__Host-ttd_admin=${token}` };
+let db: Awaited<ReturnType<typeof adminDatabase>>;
 const realFetch = globalThis.fetch;
 let upstreamCalls: string[] = [];
 let server: Server;
@@ -32,8 +35,13 @@ function installUpstreamStub() {
 }
 
 before(async () => {
-  process.env.ADMIN_SECRET = SECRET;
-  ADMIN = signAdminToken()!.token;
+  Object.assign(process.env, {
+    ADMIN_ORIGIN: "https://shop.example", ADMIN_RP_ID: "shop.example", ADMIN_PROXY_SECRET: proof,
+    ADMIN_OWNER_EMAIL: "owner@example.com", ADMIN_ALLOWED_EMAIL_ADDRESSES: "owner@example.com",
+  });
+  db = await adminDatabase();
+  await db.exec("insert into admin_passkeys (id, email, public_key, counter, transports, label) values ('x', 'owner@example.com', 'key', 0, '{}', 'label')");
+  await db.query("insert into admin_sessions (token_hash, email, passkey_id) values ($1, 'owner@example.com', 'x')", [hash(token)]);
   const app = express();
   app.use(express.json());
   app.use("/api", scryfallRouter);
@@ -42,9 +50,10 @@ before(async () => {
   installUpstreamStub();
 });
 
-after(() => {
+after(async () => {
   globalThis.fetch = realFetch;
   server.close();
+  await db.close();
 });
 
 beforeEach(() => { upstreamCalls = []; });
@@ -61,7 +70,7 @@ const PRODUCT_URL = "https://www.tcgplayer.com/product/657851/magic-some-set-col
 
 // ─── Admin-gated routes ─────────────────────────────────────────────────────
 
-test("admin routes reject a missing or wrong admin key and never call upstream", async () => {
+test("admin routes refuse anyone not signed in and never call upstream", async () => {
   const cases: Array<() => Promise<Response>> = [
     () => fetch(`${base}/api/scryfall/0000aaaa-0000-0000-0000-000000000000/price`),
     () => fetch(`${base}/api/tcgplayer/price-check?id=657851`),
@@ -76,37 +85,27 @@ test("admin routes reject a missing or wrong admin key and never call upstream",
   assert.deepEqual(upstreamCalls, []);
 });
 
-test("admin routes work with the admin key", async () => {
-  const scry = await fetch(`${base}/api/scryfall/0000aaaa-0000-0000-0000-000000000000/price`, { headers: { "x-admin-key": ADMIN } });
+test("admin routes work for a signed-in admin", async () => {
+  const scry = await fetch(`${base}/api/scryfall/0000aaaa-0000-0000-0000-000000000000/price`, { headers: ADMIN });
   assert.equal(scry.status, 200);
   assert.deepEqual(await scry.json(), { usd: "1.23" });
 
-  const check = await fetch(`${base}/api/tcgplayer/price-check?id=657851`, { headers: { "x-admin-key": ADMIN } });
+  const check = await fetch(`${base}/api/tcgplayer/price-check?id=657851`, { headers: ADMIN });
   assert.equal(check.status, 200);
   assert.equal(((await check.json()) as { lowestPrice: string | null }).lowestPrice, "42.75");
 });
 
 test("admin routes still validate their inputs", async () => {
-  const badScry = await fetch(`${base}/api/scryfall/not-a-uuid/price`, { headers: { "x-admin-key": ADMIN } });
+  const badScry = await fetch(`${base}/api/scryfall/not-a-uuid/price`, { headers: ADMIN });
   assert.equal(badScry.status, 400);
-  const badCheck = await fetch(`${base}/api/tcgplayer/price-check?id=abc`, { headers: { "x-admin-key": ADMIN } });
+  const badCheck = await fetch(`${base}/api/tcgplayer/price-check?id=abc`, { headers: ADMIN });
   assert.equal(badCheck.status, 400);
   assert.deepEqual(upstreamCalls, []);
 });
 
-test("the debug route is gone, with or without the admin key", async () => {
+test("the debug route is gone, signed in or not", async () => {
   assert.equal((await fetch(`${base}/api/tcgplayer/debug?id=657851`)).status, 404);
-  assert.equal((await fetch(`${base}/api/tcgplayer/debug?id=657851`, { headers: { "x-admin-key": ADMIN } })).status, 404);
-});
-
-test("with ADMIN_SECRET unset, admin routes fail closed even for an empty key", async () => {
-  delete process.env.ADMIN_SECRET;
-  try {
-    const res = await fetch(`${base}/api/tcgplayer/price-check?id=657851`, { headers: { "x-admin-key": "" } });
-    assert.equal(res.status, 401);
-  } finally {
-    process.env.ADMIN_SECRET = SECRET;
-  }
+  assert.equal((await fetch(`${base}/api/tcgplayer/debug?id=657851`, { headers: ADMIN })).status, 404);
 });
 
 // ─── Public storefront price route ─────────────────────────────────────────

@@ -80,10 +80,15 @@ Set these in the Railway service's "Variables" panel.
 | `STRIPE_SECRET_KEY` | **Yes** | Stripe secret key used to create Checkout Sessions and retrieve session details. Use `sk_test_…` in staging, `sk_live_…` in production. | [dashboard.stripe.com/apikeys](https://dashboard.stripe.com/apikeys) |
 | `STRIPE_WEBHOOK_SECRET` | **Yes** | Signing secret for verifying incoming Stripe webhook events. Webhooks will be rejected without this. | Stripe dashboard → Developers → Webhooks → your endpoint → Signing secret |
 | `SHIPPO_API_TOKEN` | **Yes** | Authenticates requests to the Shippo API for USPS rate quotes and rate re-validation at checkout. | [goshippo.com](https://goshippo.com) → API |
-| `ADMIN_SECRET` | **Yes** | Signs the 12-hour admin session tokens that `/admin` sends as `x-admin-key` on every admin endpoint. Rotating it signs everyone out. Never put it in the frontend. | Generate with `openssl rand -hex 32` |
-| `ADMIN_ALLOWED_EMAIL_ADDRESSES` | **Yes** | Who may log in to `/admin`: comma-separated emails. Unset means nobody can. | The team's work emails |
-| `ADMIN_PASSWORD` | **Yes** | The `/admin` login password, used with an allowed email. Checked server-side by `POST /api/admin/login` (rate limited), which returns a signed token. | Choose a strong password |
-| `ADMIN_ACCEPT_LEGACY_KEY` | Optional | Set to `1` only during a rollout to also accept the raw `ADMIN_SECRET` as `x-admin-key`. Off by default; remove it afterwards. | `1` or unset |
+| `ADMIN_SECRET` | Optional | Signs the "Buy label" links when `LABEL_LINK_SECRET` is unset. It no longer opens any admin endpoint. | Generate with `openssl rand -hex 32` |
+| `ADMIN_ORIGIN` | **Yes** | The one address the admin works on, with `https://` and no trailing slash. | `https://tommytopdecker.com` |
+| `ADMIN_RP_ID` | **Yes** | The domain passkeys belong to. Must be the `ADMIN_ORIGIN` host or a parent of it. **Permanent:** changing it makes everyone set up again. | `tommytopdecker.com` |
+| `ADMIN_OWNER_EMAIL` | **Yes** | The one person who sees everyone, makes setup links and resets people. Must also be on the allowed list. | The owner's work email |
+| `ADMIN_ALLOWED_EMAIL_ADDRESSES` | **Yes** | Who may have a passkey for `/admin`: comma-separated emails. Unset means nobody. Taking someone off signs them out at once. | The team's work emails |
+| `ADMIN_PROXY_SECRET` | **Yes** | Proves that an admin call came through the storefront's `/api/admin-proxy`. At least 32 characters, the same value on Vercel. | Generate with `openssl rand -hex 32` |
+| `ADMIN_ALERT_FROM` | Optional | Sender for security emails to the owner (new device, lockout, access changes). Needs `RESEND_API_KEY`. Unset means no emails. | An address on the verified Resend domain |
+| `ADMIN_PASSWORD_SIGN_IN` | Temporary | `1` keeps the old password working as a fallback while people set up passkeys. Anything else means off. A password sign-in can't open Security. | `1`, then remove |
+| `ADMIN_PASSWORD` | Temporary | The old shared password. Used only while `ADMIN_PASSWORD_SIGN_IN=1`. | Remove once everyone has a passkey |
 | `LABEL_LINK_SECRET` | **Yes** | Signs the "Buy label" links in sales@ order emails. Falls back to `ADMIN_SECRET` if unset. | Generate with `openssl rand -hex 32` |
 | `FRONTEND_URL` | **Yes** | Comma-separated list of frontend origins. Every entry goes into the API's CORS allowlist; the first entry is the base for Stripe's `success_url` and `cancel_url` redirects. List the primary domain first and include both apex and www, or browsers on the missing origin get CORS errors. | Your Vercel domains, e.g. `https://tommytopdecker.com,https://www.tommytopdecker.com` |
 | `SHEETS_WEBHOOK_URL` | Optional | Full URL of the deployed Google Apps Script web app. When set, new subscribers and completed orders are appended to the linked Google Sheet. Silently skipped if absent. | Deploy the Apps Script as a web app → copy the URL |
@@ -99,11 +104,12 @@ Set these in the Railway service's "Variables" panel.
 
 ### Vercel (frontend)
 
-Set these in the Vercel project's "Environment Variables" panel. All must be prefixed `VITE_` to be exposed to the browser bundle.
+Set these in the Vercel project's "Environment Variables" panel. Only the ones prefixed `VITE_` reach the browser bundle.
 
 | Variable | Required | Description | How to get it |
 |---|---|---|---|
 | `VITE_API_URL` | **Yes** | Full base URL of the Railway API server (no trailing slash). Every API call in the frontend is prefixed with this. | Your Railway service's public URL, e.g. `https://api.tommytopdecker.com` |
+| `ADMIN_PROXY_SECRET` | **Yes** | Same value as on Railway. Read only by `/api/admin-proxy`. Production only, so preview deployments can't open the live admin. | Copy the Railway value |
 | `VITE_CLOUDINARY_CLOUD_NAME` | Optional | Cloudinary cloud name for direct browser-to-Cloudinary image uploads in the admin panel. If unset, the admin image upload UI falls back to the server-side upload endpoint (`/api/admin/upload`). | [cloudinary.com](https://cloudinary.com) → Dashboard |
 | `VITE_CLOUDINARY_UPLOAD_PRESET` | Optional | Cloudinary unsigned upload preset name. Required if `VITE_CLOUDINARY_CLOUD_NAME` is set. | Cloudinary → Settings → Upload → Upload presets |
 
@@ -118,6 +124,21 @@ These are not deployed — they only affect your local environment.
 | `DATABASE_URL` | Connection string for your local Postgres database. Set this in your shell or a `.env` file that the api-server loads. |
 | `PORT` | Overrides the port the API server listens on (required — the server throws on startup without it). Use e.g. `3000`. |
 | `FRONTEND_URL` | Set to `http://localhost:5173` so CORS allows the local frontend and Stripe success/cancel redirects land locally. |
+
+---
+
+## Admin sign-in
+
+People sign in to `/admin` with a passkey (face, fingerprint or device PIN). Everything about it lives in this shop's own database, in the `admin_*` tables.
+
+- **Sessions** last 12 hours, or 30 minutes idle, in a cookie scripts can't read. Publishing, deleting, bulk syncs, orders, the waitlist and every change on Security need a passkey used in the last 10 minutes.
+- **Taking someone off:** remove them from `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then remove their passkeys on Security, where they show as "No longer allowed".
+- **Lockout:** five failed tries from one address block it for 15 minutes.
+- **First passkey, or every device lost:** `node artifacts/api-server/scripts/owner-setup-link.mjs https://tommytopdecker.com <owner email>` prints a one-time link and the SQL that switches it on.
+- **Everyone else:** add their email to `ADMIN_ALLOWED_EMAIL_ADDRESSES`, then the owner makes their link on the Security page.
+- **Tables:** run `lib/db/migrations/20270101200000_admin_passkeys.sql` once, by hand. It isn't in the startup SQL, so a problem there can't stop the shop.
+- **Tests** run on an in-memory Postgres. To run them with real parallel connections, set `TEST_DATABASE_URL` to an empty **local** database (it is wiped).
+- **Locally**, start the storefront with `ADMIN_PROXY_SECRET` and `VITE_API_URL` set, the API with `ADMIN_ORIGIN=http://localhost:5173` and `ADMIN_RP_ID=localhost`, and use Chrome.
 
 ---
 
@@ -138,7 +159,7 @@ All routes are mounted under `/api`.
 
 ### Card intel / TCGPlayer
 
-Everything here except `/api/tcgplayer/price` requires the `x-admin-key: <ADMIN_SECRET>` header.
+Everything here except `/api/tcgplayer/price` requires an admin sign-in (see [Admin sign-in](#admin-sign-in)).
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -149,7 +170,7 @@ Everything here except `/api/tcgplayer/price` requires the `x-admin-key: <ADMIN_
 | `POST` | `/api/intel-report/restyle` | Admin | Calls Claude to restyle an intel report. Requires `ANTHROPIC_API_KEY`. Returns 503 if key absent. |
 | `POST` | `/api/remove-background` | Admin | Removes image background with Cloudinary's `e_background_removal` (copies outside images to the shop's Cloudinary first, then polls until ready). No key needed. |
 
-### Admin (requires `x-admin-key: <ADMIN_SECRET>` header)
+### Admin (requires an [admin sign-in](#admin-sign-in))
 
 | Method | Path | Description |
 |---|---|---|
@@ -235,7 +256,7 @@ Config:
 
 ## Known issues / gotchas
 
-- **Admin sessions last 12 hours and live in sessionStorage.** Closing the tab or rotating `ADMIN_SECRET` signs the admin out. No admin secret is in the browser bundle; never add one as a `VITE_` variable.
+- **Admin calls never go straight to Railway.** They go through `/api/admin-proxy` on the storefront, or Railway refuses them. Never add an admin secret as a `VITE_` variable.
 - **Uploaded images are ephemeral on Railway.** Files saved to `uploads/` live on the Railway container's local filesystem. They are lost on redeploy. Use Cloudinary (via the `VITE_CLOUDINARY_*` vars) for persistent image hosting in production.
 - **Shipping rates expire.** Shippo rate IDs are short-lived. The frontend should call `/api/shipping/rates` and proceed to `/api/checkout` in the same session — do not cache rate IDs.
 - **Sheet backfill duplicates.** `POST /api/admin/sync-sheets` appends — it does not deduplicate. Clear the data rows in the sheet before running a backfill.

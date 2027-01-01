@@ -58,18 +58,19 @@ test("a timeline slot shows the worst check in it", () => {
 });
 
 test("secrets are reported present or missing, never with their values", () => {
-  const secrets = requiredSecretsPresence({ STRIPE_WEBHOOK_SECRET: "whsec_x", ADMIN_SECRET: "abc", ADMIN_PASSWORD: "" });
+  const secrets = requiredSecretsPresence({ STRIPE_WEBHOOK_SECRET: "whsec_x", ADMIN_SECRET: "abc", ADMIN_PASSWORD: "", ADMIN_PASSWORD_SIGN_IN: "1" });
   assert.deepEqual(
     secrets.map((secret) => [secret.label, secret.present]),
     [
       ["Stripe webhook secret", true],
+      ["Admin passkey settings", false],
       ["Admin password", false],
       ["Admin secret", true],
       ["Label link secret", true],
       ["Sheets webhook secret", false],
     ],
   );
-  assert.equal(secrets[3].note, "using the admin secret");
+  assert.equal(secrets[4].note, "using the admin secret");
   assert.doesNotMatch(JSON.stringify(secrets), /whsec_x|abc/);
 });
 

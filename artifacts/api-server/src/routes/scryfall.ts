@@ -183,7 +183,7 @@ router.post("/tcgplayer/price", publicPriceLimiter, async (req, res) => {
   }
 });
 
-// Admin spot check: /api/tcgplayer/price-check?id=657851 (send x-admin-key)
+// Admin spot check: /api/tcgplayer/price-check?id=657851
 router.get("/tcgplayer/price-check", requireAdmin, async (req, res) => {
   const id = typeof req.query.id === "string" ? req.query.id : "";
   if (!TCG_PRODUCT_ID_RE.test(id)) { res.status(400).json({ error: "numeric id query param required" }); return; }

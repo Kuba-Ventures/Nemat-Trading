@@ -10,7 +10,7 @@ import {
   buildPossiblePulls,
 } from "./scryfall";
 import { currentWindowEnd } from "../lib/drop-window";
-import { requireAdmin } from "../lib/adminAuth";
+import { requireAdmin, requireConfirmedAdmin } from "../lib/adminAuth";
 
 const router = Router();
 
@@ -52,7 +52,7 @@ router.get("/products", async (_req, res) => {
 });
 
 // Admin: create product
-router.post("/admin/products", requireAdmin, async (req, res) => {
+router.post("/admin/products", requireConfirmedAdmin, async (req, res) => {
   const { title, shortTitle, subtitle, price, imageUrl, stock, specs, contents, expiresAt, scryfallId, discountPercent, tcgplayerUrl, tcgMarketPriceCents, pullProbabilities, possiblePulls, intelReport, confirmHeadline, accentColor } = req.body;
   const [product] = await db
     .insert(productsTable)
@@ -82,7 +82,7 @@ router.post("/admin/products", requireAdmin, async (req, res) => {
 });
 
 // Admin: update product
-router.patch("/admin/products/:id", requireAdmin, async (req, res) => {
+router.patch("/admin/products/:id", requireConfirmedAdmin, async (req, res) => {
   const id = Number(req.params.id);
   const { title, shortTitle, subtitle, price, imageUrl, stock, active, specs, contents, expiresAt, scryfallId, discountPercent, tcgplayerUrl, tcgMarketPriceCents, pullProbabilities, possiblePulls, intelReport, confirmHeadline, accentColor } = req.body;
   const updates: Record<string, any> = {};
@@ -123,7 +123,7 @@ router.get("/admin/products", requireAdmin, async (_req, res) => {
 });
 
 // Admin: delete product
-router.delete("/admin/products/:id", requireAdmin, async (req, res) => {
+router.delete("/admin/products/:id", requireConfirmedAdmin, async (req, res) => {
   const id = Number(req.params.id);
   await db.delete(productsTable).where(eq(productsTable.id, id));
   res.json({ ok: true });
@@ -133,7 +133,7 @@ router.delete("/admin/products/:id", requireAdmin, async (req, res) => {
 // tier hit rates + per-card odds from its stored contents + Scryfall set counts,
 // using the same model as the lookup. Idempotent — safe to run repeatedly. Used
 // to upgrade products created before the accurate-odds model existed.
-router.post("/admin/products/relock-pulls", requireAdmin, async (_req, res) => {
+router.post("/admin/products/relock-pulls", requireConfirmedAdmin, async (_req, res) => {
   const products = await db.select().from(productsTable);
   const updated: { id: number; title: string; set: string }[] = [];
   const skipped: { id: number; title: string; reason: string }[] = [];

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { db, subscribersTable, ordersTable, productsTable } from "@workspace/db";
 import { appendToSheet } from "../lib/sheets";
 import { locationFromIp } from "../lib/geo";
-import { requireAdmin } from "../lib/adminAuth";
+import { requireAdmin, requireConfirmedAdmin } from "../lib/adminAuth";
 import { botSignupReason, signupHoneypotField } from "../lib/signupFilter";
 import { verifyWithHunter } from "../lib/hunterVerify";
 import { eq } from "drizzle-orm";
@@ -72,7 +72,7 @@ router.post("/subscribe", async (req, res) => {
 });
 
 // Admin: list all subscribers
-router.get("/admin/subscribers", requireAdmin, async (_req, res) => {
+router.get("/admin/subscribers", requireConfirmedAdmin, async (_req, res) => {
   const rows = await db
     .select()
     .from(subscribersTable)
@@ -85,7 +85,7 @@ router.get("/admin/subscribers", requireAdmin, async (_req, res) => {
 // ID via the Apps Script), and never clears or removes anything. Safe to re-run.
 // Surfaces the first failure reason (usually a SHEETS_WEBHOOK_URL/secret or Apps
 // Script access misconfig) so a broken sync is diagnosable instead of silent.
-router.post("/admin/sync-sheets", requireAdmin, async (_req, res) => {
+router.post("/admin/sync-sheets", requireConfirmedAdmin, async (_req, res) => {
   let firstError: string | undefined;
 
   const subs = await db
