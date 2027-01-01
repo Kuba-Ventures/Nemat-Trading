@@ -6,6 +6,7 @@ import {
   ADMIN_TOKEN_TTL_MS,
   checkAdminPassword,
   isAdminKey,
+  isAllowedAdminEmail,
   signAdminToken,
   verifyAdminToken,
 } from "./adminAuth";
@@ -14,6 +15,7 @@ import adminLoginRouter from "../routes/adminLogin";
 beforeEach(() => {
   process.env.ADMIN_SECRET = "test-secret";
   process.env.ADMIN_PASSWORD = "correct horse";
+  process.env.ADMIN_ALLOWED_EMAIL_ADDRESSES = "owner@example.com, Partner@Example.com";
   delete process.env.ADMIN_ACCEPT_LEGACY_KEY;
 });
 
@@ -65,7 +67,19 @@ test("password check is exact and fails closed without ADMIN_PASSWORD", () => {
   assert.equal(checkAdminPassword(""), false);
 });
 
-test("POST /admin/login returns a working token only for the right password", async () => {
+test("only allowlisted emails pass, and nobody does without the list", () => {
+  assert.equal(isAllowedAdminEmail("owner@example.com"), true);
+  assert.equal(isAllowedAdminEmail(" PARTNER@example.com "), true);
+  assert.equal(isAllowedAdminEmail("stranger@example.com"), false);
+  assert.equal(isAllowedAdminEmail("owner@example.com, partner@example.com"), false);
+  assert.equal(isAllowedAdminEmail(""), false);
+  assert.equal(isAllowedAdminEmail(undefined), false);
+  delete process.env.ADMIN_ALLOWED_EMAIL_ADDRESSES;
+  assert.equal(isAllowedAdminEmail("owner@example.com"), false);
+  assert.equal(isAllowedAdminEmail(""), false);
+});
+
+test("POST /admin/login returns a working token only for an allowed email with the right password", async () => {
   const app = express();
   app.use(express.json());
   app.use("/api", adminLoginRouter);
@@ -73,12 +87,19 @@ test("POST /admin/login returns a working token only for the right password", as
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/admin/login`;
-  const post = (password: unknown) =>
-    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+  const post = (email: unknown, password: unknown) =>
+    fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
   try {
-    const wrong = await post("nope");
-    assert.equal(wrong.status, 401);
-    const right = await post("correct horse");
+    const refused = [
+      await post("owner@example.com", "nope"),
+      await post("stranger@example.com", "correct horse"),
+      await post(undefined, "correct horse"),
+    ];
+    for (const response of refused) {
+      assert.equal(response.status, 401);
+      assert.deepEqual(await response.json(), { error: "Wrong email or password" });
+    }
+    const right = await post("owner@example.com", "correct horse");
     assert.equal(right.status, 200);
     const { token, expiresAt } = (await right.json()) as { token: string; expiresAt: number };
     assert.equal(verifyAdminToken(token), true);
